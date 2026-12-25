@@ -1,0 +1,92 @@
+class Fund {
+  final String code;
+  final String name;
+  final String companyName;
+  final String category;
+  final int riskValue;
+  final int sellValorDays;
+  final int buyValorDays;
+  final double? ret30dPct;
+  final double? ret90dPct;
+  final double? ret365dPct;
+  final double? categoryRankPct;
+
+  Fund({
+    required this.code,
+    required this.name,
+    required this.companyName,
+    required this.category,
+    required this.riskValue,
+    required this.sellValorDays,
+    required this.buyValorDays,
+    this.ret30dPct,
+    this.ret90dPct,
+    this.ret365dPct,
+    this.categoryRankPct,
+  });
+
+  factory Fund.fromJson(Map<String, dynamic> j) => Fund(
+        code: j['code'] as String,
+        name: j['name'] as String,
+        companyName: (j['company_name'] ?? '') as String,
+        category: j['category'] as String,
+        riskValue: (j['risk_value'] ?? 0) as int,
+        sellValorDays: (j['sell_valor_days'] ?? 1) as int,
+        buyValorDays: (j['buy_valor_days'] ?? 1) as int,
+        ret30dPct: (j['ret_30d_pct'] as num?)?.toDouble(),
+        ret90dPct: (j['ret_90d_pct'] as num?)?.toDouble(),
+        ret365dPct: (j['ret_365d_pct'] as num?)?.toDouble(),
+        categoryRankPct: (j['category_rank_pct'] as num?)?.toDouble(),
+      );
+}
+
+class SwitchSimulation {
+  final String fromFundCode;
+  final String toFundCode;
+  final int valorGapDays;
+  final double estimatedCashCostTry;
+  final double retDiff1yPct;
+  final int remainingRightsAfter;
+
+  SwitchSimulation({
+    required this.fromFundCode,
+    required this.toFundCode,
+    required this.valorGapDays,
+    required this.estimatedCashCostTry,
+    required this.retDiff1yPct,
+    required this.remainingRightsAfter,
+  });
+
+  factory SwitchSimulation.fromJson(Map<String, dynamic> j) => SwitchSimulation(
+        fromFundCode: j['from_fund_code'] as String,
+        toFundCode: j['to_fund_code'] as String,
+        valorGapDays: j['valor_gap_days'] as int,
+        estimatedCashCostTry: (j['estimated_cash_cost_try'] as num).toDouble(),
+        retDiff1yPct: (j['ret_diff_1y_pct'] as num).toDouble(),
+        remainingRightsAfter: j['remaining_rights_after'] as int,
+      );
+}
+
+class ExitCalcResult {
+  final int vestRatePct;
+  final int stopajRatePct;
+  final double vestedStateContribTry;
+  final double stopajTaxTry;
+  final double netPayoutTry;
+
+  ExitCalcResult({
+    required this.vestRatePct,
+    required this.stopajRatePct,
+    required this.vestedStateContribTry,
+    required this.stopajTaxTry,
+    required this.netPayoutTry,
+  });
+
+  factory ExitCalcResult.fromJson(Map<String, dynamic> j) => ExitCalcResult(
+        vestRatePct: j['vest_rate_pct'] as int,
+        stopajRatePct: j['stopaj_rate_pct'] as int,
+        vestedStateContribTry: (j['vested_state_contrib_try'] as num).toDouble(),
+        stopajTaxTry: (j['stopaj_tax_try'] as num).toDouble(),
+        netPayoutTry: (j['net_payout_try'] as num).toDouble(),
+      );
+}
