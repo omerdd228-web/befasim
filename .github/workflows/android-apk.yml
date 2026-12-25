@@ -1,0 +1,51 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.24.5"
+          channel: stable
+
+      - name: Eksik Android klasörünü otomatik oluştur
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create . --project-name befasim --org com.befasim
+          fi
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
+            sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' "$MANIFEST"
+          fi
+
+      - name: Paketleri indir ve APK derle
+        run: |
+          flutter pub get
+          API_ARG="${{ secrets.API_URL }}"
+          if [ -z "$API_ARG" ]; then
+            echo "::warning::GitHub Secrets içinde API_URL tanımlı değil! APK varsayılan URL ile derlenecek."
+            flutter build apk --release
+          else
+            flutter build apk --release --dart-define=API_URL="$API_ARG"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: befasim-release-apk
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
