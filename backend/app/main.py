@@ -95,6 +95,47 @@ def list_funds(
         return {"items": cur.fetchall()}
 
 
+
+
+@app.get("/funds/{fund_code}/history")
+def get_fund_history(fund_code: str, days: int = Query(default=90, ge=7, le=1825)):
+    code = fund_code.upper().strip()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT
+              f.code, f.name, f.company_name, f.category, f.risk_value,
+              f.sell_valor_days, f.buy_valor_days, f.management_fee_pct,
+              fp.price_date, fp.unit_price, fp.investor_count, fp.total_value,
+              fp.ret_30d_pct, fp.ret_90d_pct, fp.ret_365d_pct, fp.category_rank_pct
+            FROM funds f
+            LEFT JOIN LATERAL (
+              SELECT * FROM fund_prices p
+              WHERE p.fund_code = f.code
+              ORDER BY p.price_date DESC
+              LIMIT 1
+            ) fp ON TRUE
+            WHERE f.code = %s
+            """,
+            (code,),
+        )
+        fund = cur.fetchone()
+        if not fund:
+            raise HTTPException(status_code=404, detail="Fon bulunamadı.")
+
+        cur.execute(
+            """
+            SELECT price_date, unit_price
+            FROM fund_prices
+            WHERE fund_code = %s
+              AND price_date >= CURRENT_DATE - (%s * INTERVAL '1 day')
+            ORDER BY price_date ASC
+            """,
+            (code, days),
+        )
+        history = cur.fetchall()
+        return {"fund": fund, "history": history}
+
 @app.post("/simulate-switch")
 def simulate_switch(req: SwitchSimRequest):
     with get_conn() as conn, conn.cursor() as cur:

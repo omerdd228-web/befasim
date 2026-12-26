@@ -26,6 +26,15 @@ class ApiClient {
     return list.map((e) => Fund.fromJson(e as Map<String, dynamic>)).toList();
   }
 
+  Future<FundDetailData> fetchFundHistory(String code, {int days = 90}) async {
+    final uri = Uri.parse('$baseUrl/funds/$code/history').replace(queryParameters: {'days': '$days'});
+    final res = await http.get(uri);
+    if (res.statusCode != 200) {
+      throw Exception('Fon detayı alınamadı (${res.statusCode}).');
+    }
+    return FundDetailData.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
   Future<SwitchSimulation> simulateSwitch({
     required String fromCode,
     required String toCode,

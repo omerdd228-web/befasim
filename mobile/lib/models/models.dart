@@ -6,6 +6,9 @@ class Fund {
   final int riskValue;
   final int sellValorDays;
   final int buyValorDays;
+  final double? unitPrice;
+  final int? investorCount;
+  final double? totalValue;
   final double? ret30dPct;
   final double? ret90dPct;
   final double? ret365dPct;
@@ -19,6 +22,9 @@ class Fund {
     required this.riskValue,
     required this.sellValorDays,
     required this.buyValorDays,
+    this.unitPrice,
+    this.investorCount,
+    this.totalValue,
     this.ret30dPct,
     this.ret90dPct,
     this.ret365dPct,
@@ -33,10 +39,39 @@ class Fund {
         riskValue: (j['risk_value'] ?? 0) as int,
         sellValorDays: (j['sell_valor_days'] ?? 1) as int,
         buyValorDays: (j['buy_valor_days'] ?? 1) as int,
+        unitPrice: (j['unit_price'] as num?)?.toDouble(),
+        investorCount: (j['investor_count'] as num?)?.toInt(),
+        totalValue: (j['total_value'] as num?)?.toDouble(),
         ret30dPct: (j['ret_30d_pct'] as num?)?.toDouble(),
         ret90dPct: (j['ret_90d_pct'] as num?)?.toDouble(),
         ret365dPct: (j['ret_365d_pct'] as num?)?.toDouble(),
         categoryRankPct: (j['category_rank_pct'] as num?)?.toDouble(),
+      );
+}
+
+class FundPricePoint {
+  final String priceDate;
+  final double unitPrice;
+
+  FundPricePoint({required this.priceDate, required this.unitPrice});
+
+  factory FundPricePoint.fromJson(Map<String, dynamic> j) => FundPricePoint(
+        priceDate: j['price_date'].toString(),
+        unitPrice: (j['unit_price'] as num).toDouble(),
+      );
+}
+
+class FundDetailData {
+  final Fund fund;
+  final List<FundPricePoint> history;
+
+  FundDetailData({required this.fund, required this.history});
+
+  factory FundDetailData.fromJson(Map<String, dynamic> j) => FundDetailData(
+        fund: Fund.fromJson(j['fund'] as Map<String, dynamic>),
+        history: (j['history'] as List<dynamic>)
+            .map((e) => FundPricePoint.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 

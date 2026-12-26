@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import 'fund_detail_screen.dart';
 
 class ExploreScreen extends StatefulWidget {
   final ApiClient api;
@@ -136,53 +137,73 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             ? const Color(0xFF34D399)
                             : Colors.redAccent;
                     return Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0x2210B981),
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          f.code,
-                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF34D399)),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(f.category, style: const TextStyle(fontSize: 11, color: Colors.white54)),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    'Risk ${f.riskValue}/7 · Satış T+${f.sellValorDays} · Alış T+${f.buyValorDays}',
-                                    style: const TextStyle(fontSize: 11, color: Colors.white54),
-                                  ),
-                                ],
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => FundDetailScreen(
+                                api: widget.api,
+                                fundCode: f.code,
+                                initialName: f.name,
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  ret != null ? '${ret >= 0 ? '+' : ''}%${ret.toStringAsFixed(1)}' : '—',
-                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: retColor),
+                          );
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0x2210B981),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            f.code,
+                                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF34D399)),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(f.category, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      f.name,
+                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, height: 1.3),
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Text(
+                                      'Risk ${f.riskValue}/7 · Satış T+${f.sellValorDays} · Alış T+${f.buyValorDays}',
+                                      style: const TextStyle(fontSize: 11, color: Colors.white54),
+                                    ),
+                                  ],
                                 ),
-                                const Text('1Y Getiri', style: TextStyle(fontSize: 10, color: Colors.white38)),
-                              ],
-                            ),
-                          ],
+                              ),
+                              const SizedBox(width: 10),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    ret != null ? '${ret >= 0 ? '+' : ''}%${ret.toStringAsFixed(1)}' : '—',
+                                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: retColor),
+                                  ),
+                                  const Text('1Y Getiri', style: TextStyle(fontSize: 10, color: Colors.white38)),
+                                  const SizedBox(height: 8),
+                                  const Icon(Icons.chevron_right, size: 18, color: Colors.white38),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     );

@@ -34,9 +34,12 @@ jobs:
             sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' "$MANIFEST"
           fi
 
-      - name: Paketleri indir ve APK derle
+      - name: Paketleri indir, ikonu uygula ve APK derle
         run: |
           flutter pub get
+          if [ -f "assets/icon/app_icon.png" ]; then
+            dart run flutter_launcher_icons || true
+          fi
           API_ARG="${{ secrets.API_URL }}"
           if [ -z "$API_ARG" ]; then
             echo "::warning::GitHub Secrets içinde API_URL tanımlı değil! APK varsayılan URL ile derlenecek."
