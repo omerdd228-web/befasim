@@ -58,7 +58,7 @@ class AlertCreateRequest(BaseModel):
     require_min_rights: int = Field(default=0, ge=0, le=12)
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
     return {"status": "ok"}
 

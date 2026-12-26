@@ -1,9 +1,10 @@
 """
-Günlük BEFAS fon verilerini veritabanına aktaran zamanlanmış görev (cron) iskeleti.
+Günlük BEFAS (EMK — Emeklilik Yatırım Fonları) veri aktarım servisi.
+2026 TEFAS JSON API'sini pytefas üzerinden kullanır (fonGnlBlgSiraliGetir).
 Önerilen çalışma zamanı: iş günleri 19:30 (Europe/Istanbul).
 """
 import os
-from datetime import date
+from datetime import date, timedelta
 import psycopg2
 from psycopg2.extras import execute_values
 from dotenv import load_dotenv
@@ -11,25 +12,84 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def fetch_daily_befas_rows(target_date: date) -> list[dict]:
-    """
-    Resmi/lisanslı BEFAS-TEFAS veri kaynağı adaptörü.
-    Kaynak servisin kullanım koşullarına uygun istek mantığını buraya ekleyin.
-    Beklenen dönüş şeması:
-      {
-        "fund_code": "KOD",
-        "unit_price": 1.234567,
-        "investor_count": 12000,
-        "total_value": 500000000.0
-      }
-    """
-    raise NotImplementedError("Resmi BEFAS/TEFAS veri kaynağı adaptörünü bağlayın.")
+def infer_category(name: str) -> str:
+    n = (name or "").upper()
+    if any(k in n for k in ("ALTIN", "KIYMETLİ MADEN", "GÜMÜŞ")):
+        return "Altın"
+    if any(k in n for k in ("PARA PİYASASI", "LİKİT", "KISA VADELİ")):
+        return "Para Piyasası"
+    if any(k in n for k in ("YABANCI", "TEKNOLOJİ", "GLOBAL", "S&P", "NASDAQ")):
+        return "Yabancı"
+    if any(k in n for k in ("DIŞ BORÇLANMA", "EUROBOND")):
+        return "Dış Borçlanma"
+    if any(k in n for k in ("HİSSE", "BIST", "PAY")):
+        return "Hisse"
+    if "KATILIM" in n:
+        return "Katılım"
+    return "Değişken"
 
 
-def upsert_prices_and_ranks(conn, target_date: date, rows: list[dict]):
+def fetch_daily_befas_rows(target_date: date) -> tuple[date, list[dict]]:
+    """
+    pytefas kullanarak son iş gününe ait EMK (BEFAS/BES) fon fiyatlarını çeker.
+    Hafta sonu veya resmi tatilde veri yoksa 7 gün geriye kadar tarar.
+    """
+    from pytefas import Crawler
+
+    crawler = Crawler()
+    for offset in range(7):
+        d = target_date - timedelta(days=offset)
+        ds = d.strftime("%Y-%m-%d")
+        try:
+            df = crawler.fetch(ds, columns="info", kind="EMK")
+        except Exception as exc:
+            print(f"[{ds}] TEFAS isteği başarısız: {exc}")
+            continue
+        if df is not None and len(df) > 0:
+            rows = []
+            for rec in df.to_dict(orient="records"):
+                code = str(rec.get("fund_code", "")).strip().upper()
+                price = rec.get("price")
+                if not code or price is None:
+                    continue
+                name = str(rec.get("fund_name", "")).strip() or code
+                company = name.split(" ")[0] if name else "Emeklilik"
+                rows.append(
+                    {
+                        "fund_code": code,
+                        "fund_name": name,
+                        "company_name": company,
+                        "category": infer_category(name),
+                        "unit_price": float(price),
+                        "investor_count": int(rec["investor_count"]) if rec.get("investor_count") else None,
+                        "total_value": float(rec["portfolio_size"]) if rec.get("portfolio_size") else None,
+                    }
+                )
+            if rows:
+                return d, rows
+    return target_date, []
+
+
+def upsert_prices_and_ranks(conn, price_date: date, rows: list[dict]):
     if not rows:
+        print("Aktarılacak yeni BEFAS kaydı bulunamadı.")
         return
     with conn.cursor() as cur:
+        # Yeni fonları ana tabloya otomatik ekle / adını güncelle
+        execute_values(
+            cur,
+            """
+            INSERT INTO funds (code, name, company_name, category, is_befas_open)
+            VALUES %s
+            ON CONFLICT (code) DO UPDATE SET
+              name = EXCLUDED.name,
+              category = EXCLUDED.category,
+              updated_at = NOW()
+            """,
+            [(r["fund_code"], r["fund_name"], r["company_name"], r["category"], True) for r in rows],
+        )
+
+        # Günlük fiyatları ekle / güncelle
         execute_values(
             cur,
             """
@@ -41,12 +101,12 @@ def upsert_prices_and_ranks(conn, target_date: date, rows: list[dict]):
               total_value = EXCLUDED.total_value
             """,
             [
-                (r["fund_code"], target_date, r["unit_price"], r.get("investor_count"), r.get("total_value"))
+                (r["fund_code"], price_date, r["unit_price"], r["investor_count"], r["total_value"])
                 for r in rows
             ],
         )
 
-        # 30 günlük getiri ve kategori içi yüzdelik dilim hesabı
+        # 30/90/365 günlük getiriler ve kategori içi yüzdelik dilim hesabı
         cur.execute(
             """
             WITH calc AS (
@@ -90,15 +150,17 @@ def upsert_prices_and_ranks(conn, target_date: date, rows: list[dict]):
             FROM ranked r
             WHERE fp.fund_code = r.fund_code AND fp.price_date = %s
             """,
-            (target_date, target_date, target_date, target_date, target_date),
+            (price_date, price_date, price_date, price_date, price_date),
         )
     conn.commit()
 
 
 if __name__ == "__main__":
     db_url = os.environ["DATABASE_URL"]
-    today = date.today()
-    data = fetch_daily_befas_rows(today)
+    effective_date, data = fetch_daily_befas_rows(date.today())
+    if not data:
+        print("BEFAS verisi alınamadı, mevcut kayıtlar korundu.")
+        raise SystemExit(0)
     with psycopg2.connect(db_url) as connection:
-        upsert_prices_and_ranks(connection, today, data)
-    print(f"{len(data)} BEFAS fon fiyatı güncellendi ({today}).")
+        upsert_prices_and_ranks(connection, effective_date, data)
+    print(f"{len(data)} BEFAS fon fiyatı güncellendi ({effective_date}).")
