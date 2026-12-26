@@ -1,0 +1,31 @@
+name: Geçmiş BEFAS Verisi Doldur (Backfill)
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Kaç günlük geçmiş veri çekilsin? (90, 180 veya 370)"
+        required: true
+        default: "120"
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Bağımlılıkları kur
+        run: pip install -r requirements.txt
+
+      - name: Geçmiş BEFAS fiyatlarını doldur
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKFILL_DAYS: ${{ github.event.inputs.days }}
+        run: python app/backfill_befas.py
