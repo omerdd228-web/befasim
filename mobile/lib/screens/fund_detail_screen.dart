@@ -26,14 +26,35 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _future = widget.api.fetchFundHistory(widget.fundCode, days: _days);
+    // Tüm geçmiş veriyi bir kez çek (5Y); sekme geçişleri ağa gitmeden 0 ms'de yapılır.
+    _future = widget.api.fetchFundHistory(widget.fundCode, days: 1825);
   }
 
   void _setRange(int days) {
+    if (_days == days) return;
     setState(() {
       _days = days;
-      _future = widget.api.fetchFundHistory(widget.fundCode, days: _days);
     });
+  }
+
+  List<FundPricePoint> _sliceHistory(List<FundPricePoint> all, int days) {
+    if (all.isEmpty) return all;
+    final lastDate = DateTime.tryParse(all.last.priceDate);
+    if (lastDate == null) return all;
+    final cutoff = lastDate.subtract(Duration(days: days));
+    final sliced = all.where((p) {
+      final d = DateTime.tryParse(p.priceDate);
+      return d != null && !d.isBefore(cutoff);
+    }).toList();
+    return sliced.length >= 2 ? sliced : all;
+  }
+
+  double? _calcPeriodReturn(List<FundPricePoint> pts) {
+    if (pts.length < 2) return null;
+    final first = pts.first.unitPrice;
+    final last = pts.last.unitPrice;
+    if (first <= 0) return null;
+    return ((last - first) / first) * 100.0;
   }
 
   String _fmtPct(double? v) {
@@ -41,11 +62,25 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     return '${v >= 0 ? '+' : ''}%${v.toStringAsFixed(1)}';
   }
 
+  String _fmtInt(int? v) {
+    if (v == null) return '—';
+    final s = v.abs().toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      final posFromEnd = s.length - i;
+      buf.write(s[i]);
+      if (posFromEnd > 1 && posFromEnd % 3 == 1) {
+        buf.write('.');
+      }
+    }
+    return v < 0 ? '-${buf.toString()}' : buf.toString();
+  }
+
   String _fmtMoney(double? v) {
     if (v == null) return '—';
     if (v >= 1e9) return '₺${(v / 1e9).toStringAsFixed(2)} Mr';
     if (v >= 1e6) return '₺${(v / 1e6).toStringAsFixed(1)} Mn';
-    return '₺${v.toStringAsFixed(0)}';
+    return '₺${_fmtInt(v.round())}';
   }
 
   String _fmtShortDate(String iso) {
@@ -87,8 +122,8 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
 
           final data = snap.data!;
           final f = data.fund;
-          final pts = data.history;
-          final periodRet = data.periodReturnPct;
+          final pts = _sliceHistory(data.history, _days);
+          final periodRet = _calcPeriodReturn(pts);
           final isPositive = (periodRet ?? 0) >= 0;
           final lineColor = isPositive ? const Color(0xFF10B981) : const Color(0xFFF43F5E);
 
@@ -123,7 +158,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
               Text(f.companyName, style: const TextStyle(fontSize: 12, color: Colors.white54)),
               const SizedBox(height: 16),
 
-              // Modern Price + Interactive Chart Card
+              // Modern Price + Instant Interactive Chart Card
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -175,6 +210,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                         SizedBox(
                           height: 200,
                           child: LineChart(
+                            duration: const Duration(milliseconds: 120),
                             LineChartData(
                               gridData: FlGridData(
                                 show: true,
@@ -253,7 +289,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                         ),
                       ],
                       const SizedBox(height: 14),
-                      // Timeframe pills
+                      // Timeframe pills (instant local switch)
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -344,7 +380,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     children: [
-                      _infoRow('Yatırımcı Sayısı', f.investorCount != null ? '${f.investorCount}' : '—'),
+                      _infoRow('Yatırımcı Sayısı', _fmtInt(f.investorCount)),
                       _infoRow('Fon Büyüklüğü', _fmtMoney(f.totalValue)),
                       _infoRow('Satış / Alış Valörü', 'T+${f.sellValorDays} / T+${f.buyValorDays}'),
                       _infoRow(
@@ -392,7 +428,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     return GestureDetector(
       onTap: () => _setRange(days),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+        duration: const Duration(milliseconds: 140),
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         decoration: BoxDecoration(
           color: active ? const Color(0xFF10B981) : const Color(0xFF0F172A),
