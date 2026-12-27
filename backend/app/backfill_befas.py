@@ -180,13 +180,51 @@ def save_backfill(conn, rows: list[dict]):
                 (latest_date, latest_date, latest_date, latest_date, latest_date),
             )
             print(f"Getiri ve kategori sıralamaları güncellendi (son tarih: {latest_date}).")
+
+            # Yıllıklandırılmış volatiliteden gerçek 1-7 risk değeri hesapla
+            cur.execute(
+                """
+                WITH daily AS (
+                  SELECT
+                    fund_code,
+                    (unit_price - LAG(unit_price) OVER (PARTITION BY fund_code ORDER BY price_date))
+                      / NULLIF(LAG(unit_price) OVER (PARTITION BY fund_code ORDER BY price_date), 0) AS dr
+                  FROM fund_prices
+                  WHERE price_date >= %s - INTERVAL '370 days'
+                ),
+                vol AS (
+                  SELECT
+                    fund_code,
+                    STDDEV_SAMP(dr) * SQRT(252) * 100 AS ann_vol_pct,
+                    COUNT(dr) AS cnt
+                  FROM daily
+                  WHERE dr IS NOT NULL
+                  GROUP BY fund_code
+                  HAVING COUNT(dr) >= 15
+                )
+                UPDATE funds f
+                SET risk_value = CASE
+                  WHEN v.ann_vol_pct < 0.5 THEN 1
+                  WHEN v.ann_vol_pct < 2.0 THEN 2
+                  WHEN v.ann_vol_pct < 5.0 THEN 3
+                  WHEN v.ann_vol_pct < 10.0 THEN 4
+                  WHEN v.ann_vol_pct < 15.0 THEN 5
+                  WHEN v.ann_vol_pct < 25.0 THEN 6
+                  ELSE 7
+                END
+                FROM vol v
+                WHERE f.code = v.fund_code
+                """,
+                (latest_date,),
+            )
+            print("Volatilite bazlı 1-7 risk değerleri güncellendi.")
     conn.commit()
 
 
 if __name__ == "__main__":
     db_url = os.environ["DATABASE_URL"]
     days = int(os.getenv("BACKFILL_DAYS", "120"))
-    days = max(7, min(400, days))
+    days = max(7, min(1850, days))
     end_d = date.today()
     start_d = end_d - timedelta(days=days)
     print(f"Backfill başlatılıyor: {start_d} -> {end_d} ({days} gün)")

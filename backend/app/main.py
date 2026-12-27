@@ -134,7 +134,68 @@ def get_fund_history(fund_code: str, days: int = Query(default=90, ge=7, le=1825
             (code, days),
         )
         history = cur.fetchall()
-        return {"fund": fund, "history": history}
+
+        period_return_pct = None
+        if len(history) >= 2:
+            first_p = float(history[0]["unit_price"])
+            last_p = float(history[-1]["unit_price"])
+            if first_p > 0:
+                period_return_pct = round(((last_p - first_p) / first_p) * 100, 2)
+
+        # 5 yıllık (veya mevcut en eski tarihe kadar) getiri hesabı
+        cur.execute(
+            """
+            SELECT unit_price, price_date
+            FROM fund_prices
+            WHERE fund_code = %s
+              AND price_date <= CURRENT_DATE - INTERVAL '1800 days'
+            ORDER BY price_date DESC
+            LIMIT 1
+            """,
+            (code,),
+        )
+        old_5y = cur.fetchone()
+        ret_5y_pct = None
+        if old_5y and fund.get("unit_price"):
+            p5 = float(old_5y["unit_price"])
+            if p5 > 0:
+                ret_5y_pct = round(((float(fund["unit_price"]) - p5) / p5) * 100, 2)
+
+        # risk_value boşsa yıllıklandırılmış volatilite üzerinden 1-7 arası hesapla
+        if not fund.get("risk_value") and len(history) >= 15:
+            import math
+            rets = []
+            for i in range(1, len(history)):
+                prev_p = float(history[i - 1]["unit_price"])
+                curr_p = float(history[i]["unit_price"])
+                if prev_p > 0:
+                    rets.append((curr_p - prev_p) / prev_p)
+            if len(rets) >= 10:
+                mean = sum(rets) / len(rets)
+                var = sum((r - mean) ** 2 for r in rets) / (len(rets) - 1)
+                ann_vol_pct = math.sqrt(var) * math.sqrt(252) * 100.0
+                if ann_vol_pct < 0.5:
+                    rv = 1
+                elif ann_vol_pct < 2.0:
+                    rv = 2
+                elif ann_vol_pct < 5.0:
+                    rv = 3
+                elif ann_vol_pct < 10.0:
+                    rv = 4
+                elif ann_vol_pct < 15.0:
+                    rv = 5
+                elif ann_vol_pct < 25.0:
+                    rv = 6
+                else:
+                    rv = 7
+                fund["risk_value"] = rv
+
+        fund["ret_5y_pct"] = ret_5y_pct
+        return {
+            "fund": fund,
+            "history": history,
+            "period_return_pct": period_return_pct,
+        }
 
 @app.post("/simulate-switch")
 def simulate_switch(req: SwitchSimRequest):

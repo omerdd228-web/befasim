@@ -12,6 +12,7 @@ class Fund {
   final double? ret30dPct;
   final double? ret90dPct;
   final double? ret365dPct;
+  final double? ret5yPct;
   final double? categoryRankPct;
 
   Fund({
@@ -28,6 +29,7 @@ class Fund {
     this.ret30dPct,
     this.ret90dPct,
     this.ret365dPct,
+    this.ret5yPct,
     this.categoryRankPct,
   });
 
@@ -45,6 +47,7 @@ class Fund {
         ret30dPct: (j['ret_30d_pct'] as num?)?.toDouble(),
         ret90dPct: (j['ret_90d_pct'] as num?)?.toDouble(),
         ret365dPct: (j['ret_365d_pct'] as num?)?.toDouble(),
+        ret5yPct: (j['ret_5y_pct'] as num?)?.toDouble(),
         categoryRankPct: (j['category_rank_pct'] as num?)?.toDouble(),
       );
 }
@@ -64,14 +67,20 @@ class FundPricePoint {
 class FundDetailData {
   final Fund fund;
   final List<FundPricePoint> history;
+  final double? periodReturnPct;
 
-  FundDetailData({required this.fund, required this.history});
+  FundDetailData({
+    required this.fund,
+    required this.history,
+    this.periodReturnPct,
+  });
 
   factory FundDetailData.fromJson(Map<String, dynamic> j) => FundDetailData(
         fund: Fund.fromJson(j['fund'] as Map<String, dynamic>),
         history: (j['history'] as List<dynamic>)
             .map((e) => FundPricePoint.fromJson(e as Map<String, dynamic>))
             .toList(),
+        periodReturnPct: (j['period_return_pct'] as num?)?.toDouble(),
       );
 }
 

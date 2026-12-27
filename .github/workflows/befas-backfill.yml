@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       days:
-        description: "Kaç günlük geçmiş veri çekilsin? (90, 180 veya 370)"
+        description: "Kaç günlük geçmiş veri çekilsin? (1Y için 370, 5Y için 1830)"
         required: true
-        default: "120"
+        default: "370"
 
 jobs:
   backfill:
