@@ -11,6 +11,7 @@ import '../services/motivation_generator.dart';
 import '../services/rights_log_store.dart';
 import '../widgets/glass_ui.dart';
 import 'ai_screen.dart';
+import 'exit_compare_screen.dart';
 import 'fund_detail_screen.dart';
 
 
@@ -1001,6 +1002,51 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         ),
         const SizedBox(height: 12),
+
+        // 3.4 Çıkış Zamanı & Hak Ediş Karşılaştırıcısı
+        GlassCard(
+          radius: 18,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => ExitCompareScreen(
+                  ownBalance: _ownBalance,
+                  ownPrincipal: _ownPrincipal,
+                  stateContrib: _stateContrib,
+                  yearsInSystem: _yearsInSystem,
+                  currentAge: _currentAge,
+                  age56: _age56,
+                ),
+              ),
+            );
+          },
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: BefasimColors.amber.withOpacity(0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.balance_rounded, size: 18, color: BefasimColors.amber),
+              ),
+              const SizedBox(width: 11),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Çıkış & Hak Ediş Karşılaştırması', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    Text('Bugün / 3Y / 6Y / 10Y / 56 yaş farkını gör', style: TextStyle(fontSize: 10, color: Colors.white54)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 20),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
 
         // 3.5 Gerçek 12-Hak Takvimi & İşlem Günlüğü
         Builder(

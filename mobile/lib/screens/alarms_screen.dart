@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
 import '../widgets/glass_ui.dart';
@@ -17,11 +18,13 @@ class _AlarmsScreenState extends State<AlarmsScreen> {
   List<AlertRule> _alerts = [];
   Map<String, Fund> _fundMap = {};
   bool _loading = true;
+  bool _weeklyDigestEnabled = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    SharedPreferences.getInstance().then((sp) { if (mounted) setState(() => _weeklyDigestEnabled = sp.getBool('weeklyDigestEnabled') ?? false); });
     _loadAll();
   }
 
@@ -271,6 +274,47 @@ class _AlarmsScreenState extends State<AlarmsScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                   ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          GlassCard(
+            radius: 18,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: BefasimColors.teal.withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.summarize_rounded, size: 18, color: BefasimColors.mint),
+                ),
+                const SizedBox(width: 11),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Haftalık Özet Bildirimi', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                      Text('Her Cuma 20:00 sakin piyasa özeti', style: TextStyle(fontSize: 10.5, color: Colors.white54)),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: _weeklyDigestEnabled,
+                  activeColor: BefasimColors.mint,
+                  onChanged: (v) async {
+                    setState(() => _weeklyDigestEnabled = v);
+                    final sp = await SharedPreferences.getInstance();
+                    await sp.setBool('weeklyDigestEnabled', v);
+                    try {
+                      _userId ??= await widget.api.getOrCreateDeviceId();
+                      await widget.api.setWeeklyDigestPref(userId: _userId!, enabled: v);
+                    } catch (_) {}
+                  },
                 ),
               ],
             ),

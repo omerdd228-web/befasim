@@ -35,6 +35,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   List<Fund> _visibleFunds = [];
   Set<String> _favs = {};
   bool _loading = true;
+  bool _showCompanies = false;
   bool _refreshing = false;
   String? _error;
 
@@ -147,6 +148,104 @@ class _ExploreScreenState extends State<ExploreScreen> {
     return BefasimColors.coral;
   }
 
+  List<Map<String, dynamic>> _buildCompanyStats() {
+    final map = <String, List<Fund>>{};
+    for (final f in _allFunds) {
+      final key = f.companyName.trim().isEmpty ? 'Diğer' : f.companyName.trim();
+      map.putIfAbsent(key, () => []).add(f);
+    }
+    final rows = <Map<String, dynamic>>[];
+    map.forEach((company, funds) {
+      final scored = funds.where((f) => f.befasimScore != null).toList();
+      final avgScore = scored.isEmpty
+          ? null
+          : scored.map((f) => f.befasimScore!).reduce((a, b) => a + b) / scored.length;
+      final totalAum = funds.fold<double>(0.0, (acc, f) => acc + (f.totalValue ?? 0.0));
+      funds.sort((a, b) => (b.befasimScore ?? -1).compareTo(a.befasimScore ?? -1));
+      rows.add({
+        'company': company,
+        'count': funds.length,
+        'avgScore': avgScore,
+        'totalAum': totalAum,
+        'topFund': funds.first,
+      });
+    });
+    rows.sort((a, b) => ((b['avgScore'] as double?) ?? -1).compareTo((a['avgScore'] as double?) ?? -1));
+    return rows;
+  }
+
+  Widget _buildCompanyListView() {
+    final rows = _buildCompanyStats();
+    if (rows.isEmpty) {
+      return const Center(child: Text('Şirket verisi henüz yüklenmedi.', style: TextStyle(color: Colors.white54)));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 108),
+      itemCount: rows.length,
+      itemBuilder: (ctx, i) {
+        final r = rows[i];
+        final company = r['company'] as String;
+        final count = r['count'] as int;
+        final avgScore = r['avgScore'] as double?;
+        final totalAum = r['totalAum'] as double;
+        final topFund = r['topFund'] as Fund;
+        final aumText = totalAum >= 1e9
+            ? '₺${(totalAum / 1e9).toStringAsFixed(1)} Mr'
+            : (totalAum >= 1e6 ? '₺${(totalAum / 1e6).toStringAsFixed(0)} Mn' : '₺${fmtDotInt(totalAum.round())}');
+
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: GlassCard(
+            radius: 16,
+            padding: const EdgeInsets.all(13),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => FundDetailScreen(api: widget.api, fundCode: topFund.code, initialName: topFund.name),
+                ),
+              );
+            },
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: BefasimColors.emerald.withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        avgScore != null ? avgScore.round().toString() : '—',
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: BefasimColors.mint, height: 1.0),
+                      ),
+                      const Text('ort.', style: TextStyle(fontSize: 8, color: Colors.white54)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(company, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 2),
+                      Text('$count fon · Büyüklük: $aumText', style: const TextStyle(fontSize: 10.5, color: Colors.white60)),
+                      Text('En yüksek puan: ${topFund.code}', style: const TextStyle(fontSize: 10, color: BefasimColors.mint, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 19),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   void dispose() {
     _searchCtrl.dispose();
@@ -157,6 +256,52 @@ class _ExploreScreenState extends State<ExploreScreen> {
   Widget build(BuildContext context) {
     return Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => setState(() => _showCompanies = false),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      color: !_showCompanies ? BefasimColors.emerald.withOpacity(0.24) : Colors.white.withOpacity(0.05),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: !_showCompanies ? BefasimColors.mint.withOpacity(0.55) : Colors.white12),
+                    ),
+                    child: Text(
+                      'Fonlar',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: !_showCompanies ? BefasimColors.mint : Colors.white60),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => setState(() => _showCompanies = true),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      color: _showCompanies ? BefasimColors.emerald.withOpacity(0.24) : Colors.white.withOpacity(0.05),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: _showCompanies ? BefasimColors.mint.withOpacity(0.55) : Colors.white12),
+                    ),
+                    child: Text(
+                      'Şirketler',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _showCompanies ? BefasimColors.mint : Colors.white60),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
           child: Row(
@@ -275,7 +420,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
           ),
         ),
         Expanded(
-          child: RefreshIndicator(
+          child: _showCompanies
+              ? _buildCompanyListView()
+              : RefreshIndicator(
             color: BefasimColors.mint,
             onRefresh: () => _refreshFromServer(showSpinner: false),
             child: _buildList(),

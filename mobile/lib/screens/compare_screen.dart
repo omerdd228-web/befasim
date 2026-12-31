@@ -3,6 +3,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/inflation_util.dart';
 import '../widgets/glass_ui.dart';
 import 'ai_screen.dart';
 
@@ -21,6 +22,7 @@ class _CompareScreenState extends State<CompareScreen> {
   String? _codeA;
   String? _codeB;
   int _days = 365;
+  bool _showReal = false;
 
   FundDetailData? _detA;
   FundDetailData? _detB;
@@ -181,7 +183,7 @@ class _CompareScreenState extends State<CompareScreen> {
     );
   }
 
-  String _fmtPct(double? v) => v == null ? '—' : '${v >= 0 ? '+' : ''}%${v.toStringAsFixed(1)}';
+  String _fmtPct(double? v) { final val = _showReal ? InflationUtil.toRealReturnPct(v, _days) : v; return val == null ? '—' : '${val >= 0 ? '+' : ''}%${val.toStringAsFixed(1)}'; }
 
   @override
   Widget build(BuildContext context) {
@@ -232,6 +234,32 @@ class _CompareScreenState extends State<CompareScreen> {
                 child: Text(_error!, style: const TextStyle(color: BefasimColors.coral)),
               )
             else if (_detA != null && _detB != null) ...[
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    _showReal ? InflationUtil.sourceLabel : 'Getiri görünümü: Nominal',
+                    style: const TextStyle(fontSize: 10.5, color: Colors.white54),
+                  ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => setState(() => _showReal = !_showReal),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: _showReal ? BefasimColors.amber.withOpacity(0.18) : Colors.white.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: _showReal ? BefasimColors.amber.withOpacity(0.5) : Colors.white12),
+                      ),
+                      child: Text(
+                        _showReal ? 'Reel (TÜFE)' : 'Nominal',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _showReal ? BefasimColors.amber : Colors.white70),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               GlassCard(
                 radius: 20,
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),

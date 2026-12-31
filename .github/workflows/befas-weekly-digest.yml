@@ -1,0 +1,23 @@
+name: Befasım Haftalık Özet Bildirimi
+
+on:
+  schedule:
+    # Her Cuma 17:00 UTC (20:00 Türkiye saati)
+    - cron: "0 17 * * 5"
+  workflow_dispatch:
+
+jobs:
+  send-digest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Bağımlılıkları kur
+        run: pip install -r backend/requirements.txt
+      - name: Haftalık FCM özetini gönder
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
+        run: python backend/app/send_weekly_digest.py

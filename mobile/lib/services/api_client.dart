@@ -224,6 +224,20 @@ class ApiClient {
     );
   }
 
+  Future<void> setWeeklyDigestPref({
+    required String userId,
+    required bool enabled,
+  }) async {
+    await http.post(
+      Uri.parse('$baseUrl/devices/weekly-digest'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'user_id': userId,
+        'enabled': enabled,
+      }),
+    );
+  }
+
   Future<Map<String, dynamic>> parsePortfolioImage({
     required String base64Image,
     String mimeType = 'image/jpeg',

@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../services/api_client.dart';
 import '../services/virtual_portfolio_store.dart';
 import '../services/favorites_store.dart';
+import '../services/inflation_util.dart';
 import '../widgets/glass_ui.dart';
 import 'ai_screen.dart';
 import 'compare_screen.dart';
@@ -26,6 +27,8 @@ class FundDetailScreen extends StatefulWidget {
 
 class _FundDetailScreenState extends State<FundDetailScreen> {
   int _days = 365;
+
+  bool _showRealReturn = false;
   late Future<FundDetailData> _future;
   late Future<BefasimScoreData> _scoreFuture;
   bool _showAllMetrics = false;
@@ -207,7 +210,8 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
             final data = snap.data!;
             final f = data.fund;
             final pts = _sliceHistory(data.history, _days);
-            final periodRet = _calcPeriodReturn(pts);
+            final nominalRet = _calcPeriodReturn(pts);
+            final periodRet = _showRealReturn ? InflationUtil.toRealReturnPct(nominalRet, _days) : nominalRet;
             final isPositive = (periodRet ?? 0) >= 0;
             final lineColor = isPositive ? BefasimColors.mint : BefasimColors.coral;
 
@@ -265,19 +269,45 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                               ),
                             ],
                           ),
-                          if (periodRet != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: lineColor.withOpacity(0.18),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: lineColor.withOpacity(0.45)),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (periodRet != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: lineColor.withOpacity(0.18),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: lineColor.withOpacity(0.45)),
+                                  ),
+                                  child: Text(
+                                    _fmtPct(periodRet),
+                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: lineColor),
+                                  ),
+                                ),
+                              const SizedBox(height: 6),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => setState(() => _showRealReturn = !_showRealReturn),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: _showRealReturn ? BefasimColors.amber.withOpacity(0.18) : Colors.white.withOpacity(0.08),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: _showRealReturn ? BefasimColors.amber.withOpacity(0.5) : Colors.white12),
+                                  ),
+                                  child: Text(
+                                    _showRealReturn ? 'Reel (TÜFE)' : 'Nominal',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                      color: _showRealReturn ? BefasimColors.amber : Colors.white70,
+                                    ),
+                                  ),
+                                ),
                               ),
-                              child: Text(
-                                _fmtPct(periodRet),
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: lineColor),
-                              ),
-                            ),
+                            ],
+                          ),
                         ],
                       ),
                       const SizedBox(height: 16),

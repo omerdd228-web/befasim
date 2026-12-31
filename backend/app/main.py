@@ -820,3 +820,38 @@ def parse_portfolio_image(req: ParsePortfolioImageRequest):
         raise
     except Exception:
         raise HTTPException(status_code=422, detail="Görseldeki tutarlar net okunamadı. Daha net bir ekran görüntüsü dene.")
+
+
+class WeeklyDigestPrefRequest(BaseModel):
+    user_id: str
+    enabled: bool
+
+
+@app.post("/devices/weekly-digest")
+def set_weekly_digest_pref(req: WeeklyDigestPrefRequest):
+    """Haftalık sakin özet bildirimi tercihini Supabase üzerinde saklar."""
+    uid = req.user_id.strip()
+    if not uid:
+        raise HTTPException(status_code=400, detail="user_id gerekli.")
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS weekly_digest_prefs (
+                  user_id TEXT PRIMARY KEY,
+                  enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO weekly_digest_prefs (user_id, enabled, updated_at)
+                VALUES (%s, %s, NOW())
+                ON CONFLICT (user_id)
+                DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = NOW()
+                """,
+                (uid, bool(req.enabled)),
+            )
+        conn.commit()
+    return {"ok": True, "enabled": bool(req.enabled)}
