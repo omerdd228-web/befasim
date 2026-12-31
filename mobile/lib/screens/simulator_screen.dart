@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/bes_helpers.dart';
 import '../services/virtual_portfolio_store.dart';
 import '../widgets/glass_ui.dart';
 import 'fund_detail_screen.dart';
@@ -223,7 +224,7 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
     );
   }
 
-  String _trLowerSim(String s) => s.replaceAll('İ', 'i').replaceAll('I', 'ı').toLowerCase();
+  String _trLowerSim(String s) => BesHelpers.trLower(s);
 
   Widget _pieLegendRow(Color color, String label, double pct, double tlVal) {
     return Row(
@@ -762,7 +763,7 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: BefasimColors.mint.withOpacity(0.35)),
                     ),
-                    child: Text('${st.remainingRights} / 12 Hak', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: BefasimColors.mint)),
+                    child: Text('Sanal: ${st.remainingRights}/12 Hak', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: BefasimColors.mint)),
                   ),
                 ],
               ),
@@ -832,7 +833,7 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  GlassPillButton(label: 'Görselden Aktar', icon: Icons.document_scanner_rounded, onPressed: _importFromImage),
+                  GlassPillButton(label: 'Fonları Görselden Aktar', icon: Icons.document_scanner_rounded, onPressed: _importFromImage),
                 ],
               ),
               if (st.positions.isNotEmpty) ...[

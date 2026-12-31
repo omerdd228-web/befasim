@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../services/bes_helpers.dart';
 import '../widgets/glass_ui.dart';
 
 class _ExitScenario {
@@ -38,19 +39,8 @@ class ExitCompareScreen extends StatelessWidget {
 
   String _fmtTL(double v) => '₺${fmtDotInt(v.round())}';
 
-  double _currentVest() {
-    if (yearsInSystem >= 10 && age56) return 1.0;
-    if (yearsInSystem >= 10) return 0.60;
-    if (yearsInSystem >= 6) return 0.35;
-    if (yearsInSystem >= 3) return 0.15;
-    return 0.0;
-  }
-
-  double _currentStopaj() {
-    if (yearsInSystem >= 10 && age56) return 0.05;
-    if (yearsInSystem >= 10) return 0.10;
-    return 0.15;
-  }
+  double _currentVest() => BesHelpers.vestRate(yearsInSystem, age56);
+  double _currentStopaj() => BesHelpers.stopajRate(yearsInSystem, age56);
 
   double _netPayout(double vest, double stopaj) {
     final vestedState = stateContrib * vest;

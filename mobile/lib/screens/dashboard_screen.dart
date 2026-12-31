@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/bes_helpers.dart';
 import '../services/inflation_util.dart';
 import '../services/motivation_generator.dart';
 import '../services/rights_log_store.dart';
@@ -78,21 +79,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
 
-  String _trLower(String s) => s
-      .replaceAll('İ', 'i')
-      .replaceAll('I', 'ı')
-      .toLowerCase();
-
-  String _bucketLabel(Fund f) {
-    final c = _trLower('${f.category} ${f.name}');
-    if (c.contains('altın') || c.contains('altin') || c.contains('kıymetli') || c.contains('kiymetli')) {
-      return 'ALTIN';
-    }
-    if (c.contains('hisse')) {
-      return 'HİSSE';
-    }
-    return 'DEFANSİF';
-  }
+  String _trLower(String s) => BesHelpers.trLower(s);
+  String _bucketLabel(Fund f) => BesHelpers.bucketLabel(f.category, f.name);
 
   List<Fund> _pickCategoryLeaders(List<Fund> all) {
     if (all.isEmpty) return [];
@@ -268,13 +256,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  double _calcVestRateLocal() {
-    if (_yearsInSystem >= 10 && _age56) return 1.0;
-    if (_yearsInSystem >= 10) return 0.60;
-    if (_yearsInSystem >= 6) return 0.35;
-    if (_yearsInSystem >= 3) return 0.15;
-    return 0.0;
-  }
+  double _calcVestRateLocal() => BesHelpers.vestRate(_yearsInSystem, _age56);
 
   double _calcProjectionAt56() {
     final yearsLeft = math.max(0, 56 - _currentAge);
@@ -344,7 +326,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 Row(
                   children: [
                     GlassPillButton(
-                      label: 'Görselden Aktar (AI)',
+                      label: 'Tutarları Görselden Oku',
                       icon: Icons.document_scanner_rounded,
                       onPressed: () async {
                         final picker = ImagePicker();
@@ -1173,7 +1155,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Kategori Liderleri', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                        Text('3 Ana Kategori Lideri', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                         SizedBox(height: 1),
                         Text('12 metrik Befasım Puanına göre', style: TextStyle(fontSize: 10.5, color: Colors.white54)),
                       ],
