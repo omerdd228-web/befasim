@@ -1091,7 +1091,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           children: [
                             Icon(Icons.auto_awesome_rounded, size: 13, color: BefasimColors.mint),
                             SizedBox(width: 4),
-                            Text('AI'a Sor', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: BefasimColors.mint)),
+                            Text("AI'a Sor", style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: BefasimColors.mint)),
                           ],
                         ),
                       ),
