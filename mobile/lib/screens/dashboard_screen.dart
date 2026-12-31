@@ -10,6 +10,7 @@ import '../services/api_client.dart';
 import '../services/motivation_generator.dart';
 import '../services/rights_log_store.dart';
 import '../widgets/glass_ui.dart';
+import 'ai_screen.dart';
 import 'fund_detail_screen.dart';
 
 
@@ -69,18 +70,71 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.dispose();
   }
 
-  void _nextMotivation() {
-    setState(() {
-      _motivationIndex = (_motivationIndex + 1) % MotivationGenerator.totalCount;
-    });
+
+  String _trLower(String s) => s
+      .replaceAll('İ', 'i')
+      .replaceAll('I', 'ı')
+      .toLowerCase();
+
+  String _bucketLabel(Fund f) {
+    final c = _trLower('${f.category} ${f.name}');
+    if (c.contains('altın') || c.contains('altin') || c.contains('kıymetli') || c.contains('kiymetli')) {
+      return 'ALTIN';
+    }
+    if (c.contains('hisse')) {
+      return 'HİSSE';
+    }
+    return 'DEFANSİF';
   }
 
+  List<Fund> _pickCategoryLeaders(List<Fund> all) {
+    if (all.isEmpty) return [];
+    final sorted = List<Fund>.from(all)
+      ..sort((a, b) => (b.befasimScore ?? -1).compareTo(a.befasimScore ?? -1));
+
+    Fund? bestHisse;
+    Fund? bestAltin;
+    Fund? bestDefansifStrict;
+    Fund? bestDefansifFallback;
+
+    for (final f in sorted) {
+      final c = _trLower('${f.category} ${f.name}');
+      final isAltin = c.contains('altın') || c.contains('altin') || c.contains('kıymetli') || c.contains('kiymetli');
+      final isHisse = c.contains('hisse');
+
+      if (isHisse) {
+        bestHisse ??= f;
+      } else if (isAltin) {
+        bestAltin ??= f;
+      } else {
+        final isStrictDef = c.contains('para') || c.contains('borçlanma') || c.contains('borclanma') || c.contains('tahvil') || c.contains('likit');
+        if (isStrictDef) {
+          bestDefansifStrict ??= f;
+        } else {
+          bestDefansifFallback ??= f;
+        }
+      }
+    }
+
+    final picked = <Fund>[];
+    if (bestHisse != null) picked.add(bestHisse);
+    if (bestAltin != null) picked.add(bestAltin);
+    final def = bestDefansifStrict ?? bestDefansifFallback;
+    if (def != null) picked.add(def);
+
+    // Eğer bir kategori boş kalırsa kalan en yüksek puanlı fonlarla tamamla
+    for (final f in sorted) {
+      if (picked.length >= 3) break;
+      if (!picked.any((p) => p.code == f.code)) picked.add(f);
+    }
+    return picked;
+  }
 
   Future<void> _loadTopFundsInstant() async {
     final cached = await widget.api.getCachedFunds();
     if (mounted && cached.isNotEmpty) {
       setState(() {
-        _topFunds = cached.take(3).toList();
+        _topFunds = _pickCategoryLeaders(cached);
         _loadingTopFunds = false;
       });
     }
@@ -88,7 +142,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final fresh = await widget.api.fetchFunds(sort: 'score');
       if (mounted && fresh.isNotEmpty) {
         setState(() {
-          _topFunds = fresh.take(3).toList();
+          _topFunds = _pickCategoryLeaders(fresh);
           _loadingTopFunds = false;
         });
       }
@@ -564,14 +618,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
       children: [
-        // 0. MOTİVASYON KARTI (Her 1 dakikada bir otomatik değişir)
+        // 0. MOTİVASYON KARTI (Otomatik değişir)
         Builder(
           builder: (_) {
             final item = MotivationGenerator.at(_motivationIndex);
             return GlassCard(
               radius: 18,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              onTap: _nextMotivation,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -594,23 +647,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         key: ValueKey(_motivationIndex),
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Text(
-                                item.tag,
-                                style: const TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.7,
-                                  color: BefasimColors.mint,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                '• #${item.displayNumber}/5.000 · dk/1',
-                                style: TextStyle(fontSize: 9.5, color: Colors.white38, fontWeight: FontWeight.w600),
-                              ),
-                            ],
+                          Text(
+                            item.tag,
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.7,
+                              color: BefasimColors.mint,
+                            ),
                           ),
                           const SizedBox(height: 2),
                           Text(
@@ -620,14 +664,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    icon: const Icon(Icons.refresh_rounded, size: 17, color: Colors.white38),
-                    tooltip: 'Sonraki mesaj',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                    onPressed: _nextMotivation,
                   ),
                 ],
               ),
@@ -1013,14 +1049,56 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         const SizedBox(height: 12),
 
-        // 4. BOTTOM CARD: Öne Çıkan Gerçek BEFAS Fonları (#5 exact bottom card!)
+        // 4. BOTTOM CARD: Kategori Liderleri (12 Metrik) + AI'a Sor + SPK Notu
         GlassCard(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Öne Çıkan BEFAS Fonları', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Kategori Liderleri', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                        SizedBox(height: 1),
+                        Text('12 metrik Befasım Puanına göre', style: TextStyle(fontSize: 10.5, color: Colors.white54)),
+                      ],
+                    ),
+                  ),
+                  if (_topFunds.isNotEmpty)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () {
+                        final codes = _topFunds.map((f) => '${f.code} (${_bucketLabel(f)}, Puan: ${f.befasimScore?.round() ?? 0}/100)').join(', ');
+                        final prompt = 'Ana sayfadaki kategori lideri BEFAS fonlarını objektif olarak değerlendir: $codes. Her birinin neden yüksek puan almış olabileceğini, risk ve düşüş hassasiyetini ve hangi yatırımcı profiline uygun olabileceğini açıkla. Yatırım tavsiyesi vermeden yalnızca veriye dayalı özetle.';
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => AiScreen(api: widget.api, asPage: true, autoPrompt: prompt),
+                          ),
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: BefasimColors.emerald.withOpacity(0.18),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: BefasimColors.mint.withOpacity(0.35)),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.auto_awesome_rounded, size: 13, color: BefasimColors.mint),
+                            SizedBox(width: 4),
+                            Text('AI'a Sor', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: BefasimColors.mint)),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
               Builder(
                 builder: (context) {
                   if (_loadingTopFunds && _topFunds.isEmpty) {
@@ -1037,6 +1115,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     children: items.map((f) {
                       final r = f.ret365dPct ?? f.ret30dPct;
                       final col = (r ?? 0) >= 0 ? BefasimColors.mint : BefasimColors.coral;
+                      final bucket = _bucketLabel(f);
+                      final bucketColor = bucket == 'ALTIN'
+                          ? BefasimColors.amber
+                          : (bucket == 'HİSSE' ? BefasimColors.mint : BefasimColors.teal);
+                      final scoreVal = f.befasimScore != null ? f.befasimScore!.round() : null;
+
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: InkWell(
@@ -1058,28 +1142,68 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             child: Row(
                               children: [
                                 Container(
-                                  width: 34,
-                                  height: 34,
+                                  width: 40,
+                                  height: 40,
                                   decoration: BoxDecoration(
-                                    color: BefasimColors.emerald.withOpacity(0.18),
-                                    borderRadius: BorderRadius.circular(10),
+                                    color: bucketColor.withOpacity(0.16),
+                                    borderRadius: BorderRadius.circular(11),
+                                    border: Border.all(color: bucketColor.withOpacity(0.32)),
                                   ),
-                                  child: const Icon(Icons.trending_up_rounded, size: 18, color: BefasimColors.mint),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        scoreVal != null ? '$scoreVal' : '—',
+                                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: bucketColor, height: 1.0),
+                                      ),
+                                      const Text('/100', style: TextStyle(fontSize: 7.5, color: Colors.white54, fontWeight: FontWeight.w600)),
+                                    ],
+                                  ),
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(f.code, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: BefasimColors.mint)),
-                                      Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                      Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                            decoration: BoxDecoration(
+                                              color: bucketColor.withOpacity(0.16),
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              bucket,
+                                              style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: bucketColor, letterSpacing: 0.4),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(f.code, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)),
+                                          if (f.riskValue > 0) ...[
+                                            const SizedBox(width: 6),
+                                            Text('Risk ${f.riskValue}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
+                                          ],
+                                        ],
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
                                     ],
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                Text(
-                                  r != null ? '${r >= 0 ? '+' : ''}%${r.toStringAsFixed(1)}' : '—',
-                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: col),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      r != null ? '${r >= 0 ? '+' : ''}%${r.toStringAsFixed(1)}' : '—',
+                                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: col),
+                                    ),
+                                    Text(
+                                      f.ret365dPct != null ? '1Y' : '30G',
+                                      style: const TextStyle(fontSize: 9, color: Colors.white38),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -1089,6 +1213,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     }).toList(),
                   );
                 },
+              ),
+              const SizedBox(height: 6),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: BefasimColors.amber.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: BefasimColors.amber.withOpacity(0.22)),
+                ),
+                child: const Text(
+                  'Yatırım tavsiyesi değildir · yalnızca gerçek BEFAS verilerine dayalı 12 metrik analizidir.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 9.5, color: BefasimColors.amber, fontWeight: FontWeight.w600),
+                ),
               ),
             ],
           ),
