@@ -12,17 +12,21 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _tr_upper(text: str) -> str:
+    return (text or "").replace("i", "İ").replace("ı", "I").upper()
+
+
 def infer_category(name: str) -> str:
-    n = (name or "").upper()
-    if any(k in n for k in ("ALTIN", "KIYMETLİ MADEN", "GÜMÜŞ")):
+    n = _tr_upper(name)
+    if any(k in n for k in ("ALTIN", "KIYMETLİ MADEN", "KIYMETLI MADEN", "GÜMÜŞ", "GUMUS")):
         return "Altın"
-    if any(k in n for k in ("PARA PİYASASI", "LİKİT", "KISA VADELİ")):
+    if any(k in n for k in ("PARA PİYASASI", "PARA PIYASASI", "LİKİT", "LIKIT", "KISA VADELİ", "KISA VADELI")):
         return "Para Piyasası"
-    if any(k in n for k in ("YABANCI", "TEKNOLOJİ", "GLOBAL", "S&P", "NASDAQ")):
+    if any(k in n for k in ("YABANCI", "TEKNOLOJİ", "TEKNOLOJI", "GLOBAL", "S&P", "NASDAQ")):
         return "Yabancı"
-    if any(k in n for k in ("DIŞ BORÇLANMA", "EUROBOND")):
+    if any(k in n for k in ("DIŞ BORÇLANMA", "DIS BORCLANMA", "EUROBOND")):
         return "Dış Borçlanma"
-    if any(k in n for k in ("HİSSE", "BIST", "PAY")):
+    if any(k in n for k in ("HİSSE", "HISSE", "BIST", "PAY")):
         return "Hisse"
     if "KATILIM" in n:
         return "Katılım"

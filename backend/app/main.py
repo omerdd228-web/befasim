@@ -49,7 +49,7 @@ def _get_cached_scored_funds(cur, force_refresh: bool = False) -> tuple[list[dic
         ) fp ON TRUE
         WHERE f.is_befas_open = TRUE
         ORDER BY fp.ret_365d_pct DESC NULLS LAST
-        LIMIT 250
+        LIMIT 500
         """
     )
     all_funds = [dict(r) for r in cur.fetchall()]
