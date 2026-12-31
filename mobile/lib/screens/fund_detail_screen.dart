@@ -5,6 +5,7 @@ import '../services/api_client.dart';
 import '../services/virtual_portfolio_store.dart';
 import '../widgets/glass_ui.dart';
 import 'ai_screen.dart';
+import 'compare_screen.dart';
 
 class FundDetailScreen extends StatefulWidget {
   final ApiClient api;
@@ -159,6 +160,20 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
         backgroundColor: Colors.transparent,
         appBar: AppBar(
           title: Text(widget.fundCode, style: const TextStyle(fontWeight: FontWeight.w800)),
+          actions: [
+            IconButton(
+              tooltip: 'Başka fonla kıyasla',
+              icon: const Icon(Icons.compare_arrows_rounded, color: BefasimColors.mint),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => CompareScreen(api: widget.api, initialCodeA: widget.fundCode),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(width: 4),
+          ],
         ),
         body: FutureBuilder<FundDetailData>(
           future: _future,

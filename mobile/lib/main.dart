@@ -86,7 +86,7 @@ class _HomeShellState extends State<HomeShell> {
       SimulatorScreen(api: _api),
       ExploreScreen(api: _api),
       AiScreen(api: _api),
-      const AlarmsScreen(),
+      AlarmsScreen(api: _api),
     ];
 
     return AuroraBackground(

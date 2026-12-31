@@ -682,14 +682,22 @@ def get_alerts(user_id: str):
 
 @app.post("/alerts")
 def create_alert(req: AlertCreateRequest):
+    code = req.fund_code.upper().strip()
     with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT code FROM funds WHERE code = %s", (code,))
+        if not cur.fetchone():
+            raise HTTPException(status_code=404, detail=f"{code} fon kodu bulunamadı.")
+        cur.execute(
+            "INSERT INTO user_profiles (id) VALUES (%s) ON CONFLICT (id) DO NOTHING",
+            (req.user_id,),
+        )
         cur.execute(
             """
             INSERT INTO alert_rules (user_id, fund_code, condition_type, threshold_value, require_min_rights)
             VALUES (%s, %s, %s, %s, %s)
             RETURNING *
             """,
-            (req.user_id, req.fund_code.upper(), req.condition_type, req.threshold_value, req.require_min_rights),
+            (req.user_id, code, req.condition_type, req.threshold_value, req.require_min_rights),
         )
         row = cur.fetchone()
         conn.commit()

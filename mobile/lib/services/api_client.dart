@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
@@ -148,5 +149,64 @@ class ApiClient {
       throw Exception('Çıkış hesabı yapılamadı (${res.statusCode}).');
     }
     return ExitCalcResult.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  static const _deviceIdKey = 'befasim_device_uuid_v1';
+
+  Future<String> getOrCreateDeviceId() async {
+    final sp = await SharedPreferences.getInstance();
+    final existing = sp.getString(_deviceIdKey);
+    if (existing != null && existing.length == 36) return existing;
+    final rng = Random.secure();
+    String hex(int n) => List.generate(n, (_) => rng.nextInt(16).toRadixString(16)).join();
+    final uuid = '${hex(8)}-${hex(4)}-4${hex(3)}-${(8 + rng.nextInt(4)).toRadixString(16)}${hex(3)}-${hex(12)}';
+    await sp.setString(_deviceIdKey, uuid);
+    return uuid;
+  }
+
+  Future<List<AlertRule>> fetchAlerts(String userId) async {
+    final res = await http.get(Uri.parse('$baseUrl/alerts/$userId'));
+    if (res.statusCode != 200) {
+      throw Exception('Alarmlar alınamadı (${res.statusCode}).');
+    }
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    final list = body['items'] as List<dynamic>;
+    return list.map((e) => AlertRule.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<AlertRule> createAlert({
+    required String userId,
+    required String fundCode,
+    required String conditionType,
+    required double thresholdValue,
+    int requireMinRights = 0,
+  }) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/alerts'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'user_id': userId,
+        'fund_code': fundCode.toUpperCase().trim(),
+        'condition_type': conditionType,
+        'threshold_value': thresholdValue,
+        'require_min_rights': requireMinRights,
+      }),
+    );
+    if (res.statusCode != 200) {
+      String msg = 'Alarm eklenemedi (${res.statusCode}).';
+      try {
+        final j = jsonDecode(res.body) as Map<String, dynamic>;
+        if (j['detail'] != null) msg = j['detail'].toString();
+      } catch (_) {}
+      throw Exception(msg);
+    }
+    return AlertRule.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  Future<void> deleteAlert(int alertId) async {
+    final res = await http.delete(Uri.parse('$baseUrl/alerts/$alertId'));
+    if (res.statusCode != 200) {
+      throw Exception('Alarm silinemedi (${res.statusCode}).');
+    }
   }
 }

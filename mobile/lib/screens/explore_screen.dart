@@ -3,6 +3,7 @@ import '../models/models.dart';
 import '../services/api_client.dart';
 import '../widgets/glass_ui.dart';
 import 'fund_detail_screen.dart';
+import 'compare_screen.dart';
 
 class ExploreScreen extends StatefulWidget {
   final ApiClient api;
@@ -110,6 +111,24 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     border: Border.all(color: BefasimColors.mint.withOpacity(0.5)),
                   ),
                   child: const Icon(Icons.search_rounded, color: BefasimColors.mint),
+                ),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => CompareScreen(api: widget.api)),
+                  );
+                },
+                child: Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    color: Colors.white.withOpacity(0.06),
+                    border: Border.all(color: BefasimColors.amber.withOpacity(0.55)),
+                  ),
+                  child: const Icon(Icons.compare_arrows_rounded, color: BefasimColors.amber),
                 ),
               ),
             ],

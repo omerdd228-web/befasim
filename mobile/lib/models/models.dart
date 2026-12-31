@@ -213,3 +213,34 @@ class AiChatResponse {
         disclaimer: (j['disclaimer'] ?? 'Yatırım tavsiyesi değildir · veri analizidir.') as String,
       );
 }
+
+
+class AlertRule {
+  final int id;
+  final String userId;
+  final String fundCode;
+  final String conditionType; // 'rise_30d' | 'drop_30d' | 'rank_outside'
+  final double thresholdValue;
+  final int requireMinRights;
+  final bool isActive;
+
+  AlertRule({
+    required this.id,
+    required this.userId,
+    required this.fundCode,
+    required this.conditionType,
+    required this.thresholdValue,
+    required this.requireMinRights,
+    required this.isActive,
+  });
+
+  factory AlertRule.fromJson(Map<String, dynamic> j) => AlertRule(
+        id: (j['id'] as num).toInt(),
+        userId: j['user_id'].toString(),
+        fundCode: j['fund_code'].toString(),
+        conditionType: j['condition_type'].toString(),
+        thresholdValue: (j['threshold_value'] as num).toDouble(),
+        requireMinRights: (j['require_min_rights'] as num?)?.toInt() ?? 0,
+        isActive: (j['is_active'] ?? true) as bool,
+      );
+}
