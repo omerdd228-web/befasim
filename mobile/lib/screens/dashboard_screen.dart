@@ -7,93 +7,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/motivation_generator.dart';
 import '../services/rights_log_store.dart';
 import '../widgets/glass_ui.dart';
 import 'fund_detail_screen.dart';
 
 
-const List<Map<String, String>> _kBesMotivations = [
-  {
-    'tag': 'DİSİPLİN',
-    'text': 'Düzenli küçük katkılar, zamanla büyük bir birikim alışkanlığına dönüşür.',
-  },
-  {
-    'tag': 'UZUN VADE',
-    'text': 'BES bir sprint değil maratondur; asıl güç sabır ve bileşik etkidedir.',
-  },
-  {
-    'tag': 'DEVLET KATKISI',
-    'text': 'Yıllık %20 devlet katkısı, sisteme düzenli katkı yapmanın en güçlü avantajlarındandır.',
-  },
-  {
-    'tag': 'SOĞUKKANLILIK',
-    'text': 'Piyasa dalgaları geçicidir; panikle fon değiştirmek yerine veriye bak.',
-  },
-  {
-    'tag': '12 HAK',
-    'text': 'Yılda 12 fon değiştirme hakkın bir fırsat, ama her dalgada kullanılmak zorunda değil.',
-  },
-  {
-    'tag': 'ÇEŞİTLENDİRME',
-    'text': 'Tek sepete odaklanmak yerine dengeli dağılım, sert düşüşlere karşı direnç sağlar.',
-  },
-  {
-    'tag': 'ZAMAN',
-    'text': 'Piyasayı kusursuz zamanlamak zordur; piyasada düzenli kalmak daha sürdürülebilirdir.',
-  },
-  {
-    'tag': 'HEDEF',
-    'text': 'Bugün kenara koyduğun her katkı, gelecekteki finansal özgürlüğüne bir tuğla ekler.',
-  },
-  {
-    'tag': 'RİSK YÖNETİMİ',
-    'text': 'Yalnızca en yüksek getiriye değil, düşüşlerde nasıl koruduğuna da bak.',
-  },
-  {
-    'tag': 'OTOMASYON',
-    'text': 'Otomatik ödeme talimatı, ertelemeyi önler ve tasarrufu rutine çevirir.',
-  },
-  {
-    'tag': 'PLANLAMA',
-    'text': 'Emeklilikte rahat etmek, çalışırken alınan bilinçli kararların toplamıdır.',
-  },
-  {
-    'tag': 'İSTİKRAR',
-    'text': 'Önemli olan kusursuz bir ay geçirmek değil, yıllar boyunca vazgeçmemektir.',
-  },
-  {
-    'tag': 'KONTROL',
-    'text': 'Portföyünü yılda birkaç kez gözden geçirmek, günlük gürültüden daha sağlıklıdır.',
-  },
-  {
-    'tag': 'HAK EDİŞ',
-    'text': 'Sistemde kaldığın her yıl, devlet katkısı hak ediş oranını adım adım yukarı taşır.',
-  },
-  {
-    'tag': 'BİLİNÇ',
-    'text': 'Fon karşılaştırırken 1 yılın yanında 3Y ve 5Y tutarlılığına da mutlaka göz at.',
-  },
-  {
-    'tag': 'SABIR',
-    'text': 'Gerçek büyüme sessiz ilerler; birikimini kısa vadeli dalgalarla değil yıllarla ölç.',
-  },
-  {
-    'tag': 'DENGE',
-    'text': 'Uyku kaçırmayan bir risk seviyesi, uzun vadede sürdürebileceğin en iyi stratejidir.',
-  },
-  {
-    'tag': 'ALIŞKANLIK',
-    'text': 'Kazancın arttıkça katkı payını küçük adımlarla güncellemek geleceğini güçlendirir.',
-  },
-  {
-    'tag': 'STOPAJ AVANTAJI',
-    'text': 'Sistemde uzun süre kalmak, yalnızca getiri değil çıkışta stopaj avantajı da sunar.',
-  },
-  {
-    'tag': 'VERİ ODAKLI',
-    'text': 'Duygularla değil; Befasım Puanı, risk değeri ve gerçek verilerle karar ver.',
-  },
-];
 
 class DashboardScreen extends StatefulWidget {
   final ApiClient api;
@@ -129,7 +48,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<Fund> _topFunds = [];
   bool _loadingTopFunds = true;
   Timer? _motivationTimer;
-  int _motivationIndex = DateTime.now().minute % _kBesMotivations.length;
+  int _motivationIndex = MotivationGenerator.initialStepNow();
 
   @override
   void initState() {
@@ -139,7 +58,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _motivationTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (!mounted) return;
       setState(() {
-        _motivationIndex = (_motivationIndex + 1) % _kBesMotivations.length;
+        _motivationIndex = (_motivationIndex + 1) % MotivationGenerator.totalCount;
       });
     });
   }
@@ -152,7 +71,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   void _nextMotivation() {
     setState(() {
-      _motivationIndex = (_motivationIndex + 1) % _kBesMotivations.length;
+      _motivationIndex = (_motivationIndex + 1) % MotivationGenerator.totalCount;
     });
   }
 
@@ -648,7 +567,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         // 0. MOTİVASYON KARTI (Her 1 dakikada bir otomatik değişir)
         Builder(
           builder: (_) {
-            final item = _kBesMotivations[_motivationIndex];
+            final item = MotivationGenerator.at(_motivationIndex);
             return GlassCard(
               radius: 18,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
@@ -678,7 +597,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           Row(
                             children: [
                               Text(
-                                item['tag'] ?? 'MOTİVASYON',
+                                item.tag,
                                 style: const TextStyle(
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w800,
@@ -687,15 +606,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              const Text(
-                                '• dk/1',
+                              Text(
+                                '• #${item.displayNumber}/5.000 · dk/1',
                                 style: TextStyle(fontSize: 9.5, color: Colors.white38, fontWeight: FontWeight.w600),
                               ),
                             ],
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            item['text'] ?? '',
+                            item.text,
                             style: const TextStyle(fontSize: 12, color: Colors.white70, height: 1.3),
                           ),
                         ],
