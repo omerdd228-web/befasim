@@ -96,7 +96,7 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
       final results = await Future.wait(
         st.positions.map((pos) async {
           try {
-            final det = await widget.api.fetchFundDetail(pos.code, days: _chartDays);
+            final det = await widget.api.fetchFundHistory(pos.code, days: _chartDays);
             return MapEntry(pos.code, det.history);
           } catch (_) {
             return MapEntry(pos.code, <FundPricePoint>[]);
