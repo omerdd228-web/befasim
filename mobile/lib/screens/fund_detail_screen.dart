@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
 import '../services/virtual_portfolio_store.dart';
+import '../services/favorites_store.dart';
 import '../widgets/glass_ui.dart';
 import 'ai_screen.dart';
 import 'compare_screen.dart';
@@ -28,12 +29,14 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
   late Future<FundDetailData> _future;
   late Future<BefasimScoreData> _scoreFuture;
   bool _showAllMetrics = false;
+  bool _isFav = false;
 
   @override
   void initState() {
     super.initState();
     _future = widget.api.fetchFundHistory(widget.fundCode, days: 1825);
     _scoreFuture = widget.api.fetchFundScore(widget.fundCode);
+    FavoritesStore.load().then((s) { if (mounted) setState(() => _isFav = s.contains(widget.fundCode.toUpperCase())); });
   }
 
   void _setRange(int days) {
@@ -161,6 +164,17 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
         appBar: AppBar(
           title: Text(widget.fundCode, style: const TextStyle(fontWeight: FontWeight.w800)),
           actions: [
+            IconButton(
+              tooltip: 'Favorilere ekle/çıkar',
+              icon: Icon(
+                _isFav ? Icons.star_rounded : Icons.star_outline_rounded,
+                color: _isFav ? BefasimColors.amber : Colors.white70,
+              ),
+              onPressed: () async {
+                final added = await FavoritesStore.toggle(widget.fundCode);
+                if (mounted) setState(() => _isFav = added);
+              },
+            ),
             IconButton(
               tooltip: 'Başka fonla kıyasla',
               icon: const Icon(Icons.compare_arrows_rounded, color: BefasimColors.mint),

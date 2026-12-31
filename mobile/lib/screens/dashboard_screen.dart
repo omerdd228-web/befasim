@@ -1,9 +1,12 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/rights_log_store.dart';
 import '../widgets/glass_ui.dart';
 import 'fund_detail_screen.dart';
 
@@ -36,6 +39,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   double _pctTahvil = 20;
 
   ExitCalcResult? _exitResult;
+  List<RightsLogEntry> _rightsLogs = [];
+  double _paidThisYear = 0;
   List<Fund> _topFunds = [];
   bool _loadingTopFunds = true;
 
@@ -85,7 +90,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _pctHisse = sp.getDouble('pctHisse') ?? 50;
       _pctAltin = sp.getDouble('pctAltin') ?? 30;
       _pctTahvil = sp.getDouble('pctTahvil') ?? 20;
+      _paidThisYear = sp.getDouble('paidThisYear') ?? 0;
     });
+    final logs = await RightsLogStore.load();
+    if (mounted) setState(() => _rightsLogs = logs);
     _refreshExitCalc();
   }
 
@@ -104,6 +112,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await sp.setDouble('pctHisse', _pctHisse);
     await sp.setDouble('pctAltin', _pctAltin);
     await sp.setDouble('pctTahvil', _pctTahvil);
+    await sp.setDouble('paidThisYear', _paidThisYear);
   }
 
   Future<void> _refreshExitCalc() async {
@@ -224,7 +233,43 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 const Text('Katkı Payı & Sözleşme Bilgileri', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 4),
                 const Text('Bilgilerin sadece telefonunda saklanır.', style: TextStyle(fontSize: 12, color: Colors.white54)),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    GlassPillButton(
+                      label: 'Görselden Aktar (AI)',
+                      icon: Icons.document_scanner_rounded,
+                      onPressed: () async {
+                        final picker = ImagePicker();
+                        final img = await picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
+                        if (img == null) return;
+                        try {
+                          final bytes = await img.readAsBytes();
+                          final b64 = base64Encode(bytes);
+                          final mime = img.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+                          final parsed = await widget.api.parsePortfolioImage(base64Image: b64, mimeType: mime);
+                          setModalState(() {
+                            if (parsed['own_balance_try'] != null) balCtrl.text = (parsed['own_balance_try'] as num).toStringAsFixed(0);
+                            if (parsed['state_contrib_try'] != null) stateCtrl.text = (parsed['state_contrib_try'] as num).toStringAsFixed(0);
+                            if (parsed['monthly_payment_try'] != null) addCtrl.text = (parsed['monthly_payment_try'] as num).toStringAsFixed(0);
+                          });
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Tutarlar görselden okundu! Kontrol edip Kaydet diyebilirsin.'), backgroundColor: BefasimColors.emerald),
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('$e'), backgroundColor: BefasimColors.coral),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
                 TextField(controller: balCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Mevcut Kendi Birikimin (TL)')),
                 const SizedBox(height: 10),
                 TextField(controller: prinCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Yatırılan Ana Para (TL)')),
@@ -392,6 +437,92 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+
+  void _openRightsLogSheet() {
+    final fromCtrl = TextEditingController();
+    final toCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0E1A1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final used = RightsLogStore.usedThisYear(_rightsLogs);
+          final left = (12 - used).clamp(0, 12);
+          final daysLeft = RightsLogStore.daysUntilReset();
+          return Padding(
+            padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Gerçek 12-Hak Günlüğü', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                      Text('$left / 12 Hak', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: BefasimColors.mint)),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text('1 Ocak yenilemesine $daysLeft gün kaldı.', style: const TextStyle(fontSize: 12, color: Colors.white54)),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: fromCtrl, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Çıkılan Fon', isDense: true))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: toCtrl, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Girilen Fon', isDense: true))),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(controller: noteCtrl, decoration: const InputDecoration(labelText: 'Kısa not (opsiyonel)', isDense: true)),
+                  const SizedBox(height: 10),
+                  ElevatedButton(
+                    onPressed: () async {
+                      if (fromCtrl.text.trim().isEmpty || toCtrl.text.trim().isEmpty) return;
+                      final today = DateTime.now().toIso8601String().substring(0, 10);
+                      await RightsLogStore.add(fromCode: fromCtrl.text, toCode: toCtrl.text, dateIso: today, note: noteCtrl.text);
+                      fromCtrl.clear();
+                      toCtrl.clear();
+                      noteCtrl.clear();
+                      final fresh = await RightsLogStore.load();
+                      if (mounted) setState(() => _rightsLogs = fresh);
+                      setModalState(() {});
+                    },
+                    child: const Text('Değişikliği Kaydet'),
+                  ),
+                  const SizedBox(height: 14),
+                  if (_rightsLogs.isEmpty)
+                    const Text('Henüz gerçek fon değişim kaydı eklemedin.', style: TextStyle(fontSize: 12, color: Colors.white54))
+                  else
+                    ..._rightsLogs.take(8).map(
+                      (e) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('${e.fromCode} → ${e.toCode}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: BefasimColors.mint)),
+                        subtitle: Text('${e.dateIso}${e.note.isNotEmpty ? ' · ${e.note}' : ''}', style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline_rounded, size: 18, color: BefasimColors.coral),
+                          onPressed: () async {
+                            await RightsLogStore.delete(e.id);
+                            final fresh = await RightsLogStore.load();
+                            if (mounted) setState(() => _rightsLogs = fresh);
+                            setModalState(() {});
+                          },
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -627,6 +758,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text('Hak Ediş: %$vestedPct', style: const TextStyle(fontSize: 11, color: Colors.white60)),
+                    const SizedBox(height: 6),
+                    Builder(
+                      builder: (_) {
+                        final is2027 = DateTime.now().year >= 2027;
+                        final capContrib = is2027 ? 515592.0 : 396360.0;
+                        final capState = is2027 ? 103118.4 : 79272.0;
+                        final estAnnual = _paidThisYear > 0 ? _paidThisYear : (_monthlyPayment * 12.0);
+                        final fill = (estAnnual / capContrib).clamp(0.0, 1.0);
+                        return Text(
+                          '${DateTime.now().year} Tavan: %${(fill * 100).round()} · Max ₺${fmtDotInt(capState.round())}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 9.5, color: BefasimColors.mint),
+                        );
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -720,6 +867,53 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 12),
+
+        // 3.5 Gerçek 12-Hak Takvimi & İşlem Günlüğü
+        Builder(
+          builder: (_) {
+            final used = RightsLogStore.usedThisYear(_rightsLogs);
+            final left = (12 - used).clamp(0, 12);
+            final daysLeft = RightsLogStore.daysUntilReset();
+            return GlassCard(
+              radius: 20,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              onTap: _openRightsLogSheet,
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: BefasimColors.emerald.withOpacity(0.18),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: const Icon(Icons.calendar_month_rounded, size: 19, color: BefasimColors.mint),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Gerçek 12-Hak Günlüğü', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                        Text('1 Ocak yenilemesine $daysLeft gün · Kayıt eklemek için dokun', style: const TextStyle(fontSize: 10.5, color: Colors.white54)),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: BefasimColors.mint.withOpacity(0.16),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: BefasimColors.mint.withOpacity(0.4)),
+                    ),
+                    child: Text('$left / 12', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: BefasimColors.mint)),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
         const SizedBox(height: 12),
 

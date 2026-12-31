@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/favorites_store.dart';
 import '../widgets/glass_ui.dart';
 import 'fund_detail_screen.dart';
 import 'compare_screen.dart';
@@ -17,6 +18,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   final _searchCtrl = TextEditingController();
   final _categories = const [
     'Tümü',
+    '★ Favoriler',
     'Altın',
     'Hisse',
     'Yabancı',
@@ -31,6 +33,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   // Tüm gerçek BEFAS fonları RAM'de tutulur; kategori/sıralama/arama 0 ms'de anında filtrelenir.
   List<Fund> _allFunds = [];
   List<Fund> _visibleFunds = [];
+  Set<String> _favs = {};
   bool _loading = true;
   bool _refreshing = false;
   String? _error;
@@ -42,6 +45,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
   }
 
   Future<void> _initInstant() async {
+    _favs = await FavoritesStore.load();
     final cached = await widget.api.getCachedFunds();
     if (mounted && cached.isNotEmpty) {
       _allFunds = cached;
@@ -82,7 +86,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
   void _applyLocalFilter() {
     final q = _searchCtrl.text.trim().toLowerCase();
     final filtered = _allFunds.where((f) {
-      if (_selectedCategory != 'Tümü' && f.category != _selectedCategory) {
+      if (_selectedCategory == '★ Favoriler') {
+        if (!_favs.contains(f.code.toUpperCase())) return false;
+      } else if (_selectedCategory != 'Tümü' && f.category != _selectedCategory) {
         return false;
       }
       if (q.isNotEmpty) {
@@ -387,8 +393,19 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: retColor),
                   ),
                   const Text('1Y Getiri', style: TextStyle(fontSize: 10, color: Colors.white38)),
-                  const SizedBox(height: 8),
-                  const Icon(Icons.chevron_right_rounded, size: 18, color: Colors.white38),
+                  const SizedBox(height: 4),
+                  GestureDetector(
+                    onTap: () async {
+                      await FavoritesStore.toggle(f.code);
+                      _favs = await FavoritesStore.load();
+                      _applyLocalFilter();
+                    },
+                    child: Icon(
+                      _favs.contains(f.code.toUpperCase()) ? Icons.star_rounded : Icons.star_outline_rounded,
+                      size: 20,
+                      color: _favs.contains(f.code.toUpperCase()) ? BefasimColors.amber : Colors.white38,
+                    ),
+                  ),
                 ],
               ),
             ],

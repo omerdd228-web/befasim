@@ -223,4 +223,27 @@ class ApiClient {
       }),
     );
   }
+
+  Future<Map<String, dynamic>> parsePortfolioImage({
+    required String base64Image,
+    String mimeType = 'image/jpeg',
+  }) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/ai/parse-portfolio-image'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'image_base64': base64Image,
+        'mime_type': mimeType,
+      }),
+    );
+    if (res.statusCode != 200) {
+      String msg = 'Görsel okunamadı (${res.statusCode}).';
+      try {
+        final j = jsonDecode(res.body) as Map<String, dynamic>;
+        if (j['detail'] != null) msg = j['detail'].toString();
+      } catch (_) {}
+      throw Exception(msg);
+    }
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
 }

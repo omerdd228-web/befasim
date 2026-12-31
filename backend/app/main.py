@@ -733,3 +733,58 @@ def save_fcm_token(req: FcmTokenRequest):
         )
         conn.commit()
         return {"saved": True}
+
+
+class ParsePortfolioImageRequest(BaseModel):
+    image_base64: str = Field(min_length=50)
+    mime_type: str = Field(default="image/jpeg")
+
+
+@app.post("/ai/parse-portfolio-image")
+def parse_portfolio_image(req: ParsePortfolioImageRequest):
+    """
+    BES uygulaması ekran görüntüsünden Gemini multimodal ile
+    birikim, devlet katkısı, aylık ödeme ve fon kodlarını JSON olarak çıkarır.
+    """
+    import json as _json
+
+    if not GEMINI_API_KEY:
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY tanımlı değil.")
+
+    prompt = (
+        "Bu görsel bir Türk Bireysel Emeklilik (BES) mobil uygulaması ekran görüntüsüdür. "
+        "Görselde NET OLARAK okunabilen sayıları çıkar, okunamayan veya olmayan alanlara null yaz, "
+        "kesinlikle tahmin/uydurma yapma. Sadece şu JSON formatında yanıt ver:\n"
+        '{"own_balance_try": number|null, "state_contrib_try": number|null, '
+        '"monthly_payment_try": number|null, "holdings": [{"code": "ABC", "weight_pct": number|null}]}'
+    )
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt},
+                    {"inline_data": {"mime_type": req.mime_type, "data": req.image_base64}},
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.1,
+            "response_mime_type": "application/json",
+            "maxOutputTokens": 400,
+        },
+    }
+    try:
+        with httpx.Client(timeout=25.0) as client:
+            resp = client.post(url, params={"key": GEMINI_API_KEY}, json=payload)
+        if resp.status_code != 200:
+            raise HTTPException(status_code=502, detail=f"Görsel okuma hatası ({resp.status_code}).")
+        data = resp.json()
+        parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+        text = "".join(x.get("text", "") for x in parts).strip()
+        parsed = _json.loads(text)
+        return parsed
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=422, detail="Görseldeki tutarlar net okunamadı. Daha net bir ekran görüntüsü dene.")
