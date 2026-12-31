@@ -223,6 +223,94 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
     );
   }
 
+  String _trLowerSim(String s) => s.replaceAll('İ', 'i').replaceAll('I', 'ı').toLowerCase();
+
+  Widget _pieLegendRow(Color color, String label, double pct, double tlVal) {
+    return Row(
+      children: [
+        Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(label, style: const TextStyle(fontSize: 11.5, color: Colors.white70, fontWeight: FontWeight.w600)),
+        ),
+        Text(
+          '%${pct.round()} · ₺${fmtDotInt(tlVal.round())}',
+          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Colors.white),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAllocationPieCard(VirtualPortfolioState st) {
+    double hisse = 0, altin = 0, defansif = 0;
+    for (final pos in st.positions) {
+      final f = _liveFunds[pos.code];
+      final live = f?.unitPrice ?? pos.avgBuyPrice;
+      final val = pos.shares * live;
+      if (val <= 0) continue;
+      final cat = _trLowerSim('${f?.category ?? ''} ${f?.name ?? pos.name}');
+      if (cat.contains('altın') || cat.contains('altin') || cat.contains('kıymetli') || cat.contains('kiymetli')) {
+        altin += val;
+      } else if (cat.contains('hisse')) {
+        hisse += val;
+      } else {
+        defansif += val;
+      }
+    }
+    final total = hisse + altin + defansif;
+    if (total <= 0) return const SizedBox.shrink();
+
+    final pH = (hisse / total) * 100.0;
+    final pA = (altin / total) * 100.0;
+    final pD = (defansif / total) * 100.0;
+
+    final sections = <PieChartSectionData>[
+      if (hisse > 0) PieChartSectionData(value: hisse, color: BefasimColors.mint, radius: 13, showTitle: false),
+      if (altin > 0) PieChartSectionData(value: altin, color: BefasimColors.amber, radius: 13, showTitle: false),
+      if (defansif > 0) PieChartSectionData(value: defansif, color: BefasimColors.teal, radius: 13, showTitle: false),
+    ];
+
+    return GlassCard(
+      radius: 20,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Sepet İçi Dağılım', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              SizedBox(
+                width: 78,
+                height: 78,
+                child: PieChart(
+                  PieChartData(
+                    sectionsSpace: 2,
+                    centerSpaceRadius: 23,
+                    sections: sections,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _pieLegendRow(BefasimColors.mint, 'Hisse', pH, hisse),
+                    const SizedBox(height: 6),
+                    _pieLegendRow(BefasimColors.amber, 'Altın', pA, altin),
+                    const SizedBox(height: 6),
+                    _pieLegendRow(BefasimColors.teal, 'Defansif / Diğer', pD, defansif),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPortfolioHistoryCard(VirtualPortfolioState st) {
     final pct = _portfolioPeriodPct;
     final positive = (pct ?? 0) >= 0;
@@ -734,12 +822,16 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
                 ),
               ],
               const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              Row(
                 children: [
                   GlassPillButton(label: 'Fon Ekle', icon: Icons.add_rounded, primary: true, onPressed: _openQuickBuySheet),
+                  const SizedBox(width: 8),
                   GlassPillButton(label: 'Sıfırla', icon: Icons.refresh_rounded, onPressed: _openResetDialog),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
                   GlassPillButton(label: 'Görselden Aktar', icon: Icons.document_scanner_rounded, onPressed: _importFromImage),
                 ],
               ),
@@ -785,6 +877,8 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
         ),
         const SizedBox(height: 12),
         if (st.positions.isNotEmpty) ...[
+          _buildAllocationPieCard(st),
+          const SizedBox(height: 12),
           _buildPortfolioHistoryCard(st),
           const SizedBox(height: 12),
         ],
