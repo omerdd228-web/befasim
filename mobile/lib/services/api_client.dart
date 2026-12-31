@@ -209,4 +209,18 @@ class ApiClient {
       throw Exception('Alarm silinemedi (${res.statusCode}).');
     }
   }
+
+  Future<void> registerFcmToken({
+    required String userId,
+    required String token,
+  }) async {
+    await http.post(
+      Uri.parse('$baseUrl/devices/fcm-token'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'user_id': userId,
+        'fcm_token': token,
+      }),
+    );
+  }
 }

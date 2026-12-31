@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'services/api_client.dart';
+import 'services/push_service.dart';
 import 'widgets/glass_ui.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/simulator_screen.dart';
@@ -76,6 +77,12 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   final _api = ApiClient();
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    PushService.init(_api);
+  }
 
   void _goToTab(int i) => setState(() => _index = i);
 

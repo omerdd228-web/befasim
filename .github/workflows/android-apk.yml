@@ -33,6 +33,27 @@ jobs:
           if ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
             sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' "$MANIFEST"
           fi
+          if ! grep -q "android.permission.POST_NOTIFICATIONS" "$MANIFEST"; then
+            sed -i 's|<application|<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application|' "$MANIFEST"
+          fi
+
+      - name: Firebase google-services.json ve Gradle eklentisini yapılandır
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            # Flutter 3.24.5 declarative Gradle plugins (settings.gradle & app/build.gradle)
+            if [ -f "android/settings.gradle" ] && ! grep -q "com.google.gms.google-services" android/settings.gradle; then
+              sed -i '/id "com.android.application"/a\    id "com.google.gms.google-services" version "4.4.2" apply false' android/settings.gradle
+            fi
+            if [ -f "android/app/build.gradle" ] && ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
+              sed -i '/id "com.android.application"/a\    id "com.google.gms.google-services"' android/app/build.gradle
+            fi
+            echo "Firebase yapılandırması eklendi."
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON secret tanımlı değil; push bildirimi devre dışı."
+          fi
 
       - name: Paketleri indir, ikonu uygula ve APK derle
         run: |
