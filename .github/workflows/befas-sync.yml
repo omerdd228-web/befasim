@@ -27,6 +27,11 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python app/ingest_befas.py
 
+      - name: Güncel TÜFE oranını kontrol et (TCMB resmi tablo)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python app/fetch_inflation.py
+
       - name: Alarmları kontrol et (FCM hazırsa push gönder)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

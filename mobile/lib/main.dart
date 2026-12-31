@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'services/api_client.dart';
 import 'services/push_service.dart';
 import 'widgets/glass_ui.dart';
@@ -8,6 +9,7 @@ import 'screens/simulator_screen.dart';
 import 'screens/explore_screen.dart';
 import 'screens/ai_screen.dart';
 import 'screens/alarms_screen.dart';
+import 'screens/onboarding_guide_sheet.dart';
 
 void main() {
   runApp(const BefasimApp());
@@ -82,6 +84,18 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     PushService.init(_api);
+    _maybeShowFirstRunGuide();
+  }
+
+  Future<void> _maybeShowFirstRunGuide() async {
+    final sp = await SharedPreferences.getInstance();
+    final seen = sp.getBool('has_seen_guide_v1') ?? false;
+    if (!seen && mounted) {
+      await sp.setBool('has_seen_guide_v1', true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) OnboardingGuideSheet.show(context);
+      });
+    }
   }
 
   void _goToTab(int i) => setState(() => _index = i);
@@ -118,6 +132,32 @@ class _HomeShellState extends State<HomeShell> {
             ],
           ),
           actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 2),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => OnboardingGuideSheet.show(context),
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: BefasimColors.emerald.withOpacity(0.18),
+                    border: Border.all(color: BefasimColors.mint.withOpacity(0.45)),
+                  ),
+                  child: const Center(
+                    child: Text(
+                      '?',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: BefasimColors.mint,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
             IconButton(
               onPressed: () => _goToTab(2),
               icon: const Icon(Icons.search, color: Colors.white70),
