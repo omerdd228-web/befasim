@@ -26,3 +26,9 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python app/ingest_befas.py
+
+      - name: Alarmları kontrol et (FCM hazırsa push gönder)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
+        run: python app/check_alerts.py

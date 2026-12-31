@@ -712,3 +712,24 @@ def delete_alert(alert_id: int):
             raise HTTPException(status_code=404, detail="Alarm bulunamadı.")
         conn.commit()
         return {"deleted": alert_id}
+
+
+class FcmTokenRequest(BaseModel):
+    user_id: str
+    fcm_token: str = Field(min_length=10, max_length=512)
+
+
+@app.post("/devices/fcm-token")
+def save_fcm_token(req: FcmTokenRequest):
+    """FCM push bildirimi için cihaz token'ını Supabase user_profiles tablosuna kaydeder."""
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO user_profiles (id, fcm_token)
+            VALUES (%s, %s)
+            ON CONFLICT (id) DO UPDATE SET fcm_token = EXCLUDED.fcm_token
+            """,
+            (req.user_id, req.fcm_token.strip()),
+        )
+        conn.commit()
+        return {"saved": True}

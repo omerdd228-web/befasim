@@ -37,13 +37,10 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
   }
 
   Future<void> _loadVirtualPortfolio() async {
-    setState(() => _vpLoading = true);
     final st = await VirtualPortfolioStore.load();
-    try {
-      final list = await widget.api.fetchFunds();
-      _liveFunds = {for (final f in list) f.code: f};
-    } catch (_) {
-      // Canlı fiyat alınamazsa maliyet fiyatını fallback olarak gösteririz
+    final cached = await widget.api.getCachedFunds();
+    if (cached.isNotEmpty) {
+      _liveFunds = {for (final f in cached) f.code: f};
     }
     if (mounted) {
       setState(() {
@@ -51,6 +48,28 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
         _vpLoading = false;
       });
     }
+    try {
+      final list = await widget.api.fetchFunds(sort: 'score');
+      if (list.isNotEmpty && mounted) {
+        setState(() {
+          _liveFunds = {for (final f in list) f.code: f};
+        });
+      }
+    } catch (_) {}
+  }
+
+  Color _scoreCol(double s) {
+    if (s >= 75) return BefasimColors.mint;
+    if (s >= 55) return BefasimColors.teal;
+    if (s >= 38) return BefasimColors.amber;
+    return BefasimColors.coral;
+  }
+
+  String _scoreGrade(double s) {
+    if (s >= 75) return 'Güçlü';
+    if (s >= 55) return 'Dengeli';
+    if (s >= 38) return 'İzlenmeli';
+    return 'Yüksek Risk';
   }
 
   Future<void> _runValorSim() async {
@@ -250,11 +269,27 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
     final st = _vp!;
     double positionsValue = 0;
     double positionsCost = 0;
+    double scoreWeightSum = 0;
+    double weightedScore = 0;
+    double riskWeightSum = 0;
+    double weightedRisk = 0;
     for (final p in st.positions) {
-      final live = _liveFunds[p.code]?.unitPrice ?? p.avgBuyPrice;
-      positionsValue += p.shares * live;
+      final fund = _liveFunds[p.code];
+      final live = fund?.unitPrice ?? p.avgBuyPrice;
+      final val = p.shares * live;
+      positionsValue += val;
       positionsCost += p.costTry;
+      if (fund?.befasimScore != null) {
+        weightedScore += val * fund!.befasimScore!;
+        scoreWeightSum += val;
+      }
+      if (fund != null && fund.riskValue > 0) {
+        weightedRisk += val * fund.riskValue;
+        riskWeightSum += val;
+      }
     }
+    final avgScore = scoreWeightSum > 0 ? (weightedScore / scoreWeightSum) : null;
+    final avgRisk = riskWeightSum > 0 ? (weightedRisk / riskWeightSum) : null;
     final totalValue = st.cashBudgetTry + positionsValue;
     final totalPnL = positionsValue - positionsCost;
     final pnlPct = positionsCost > 0 ? (totalPnL / positionsCost) * 100 : 0.0;
@@ -293,7 +328,53 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
               ),
               const SizedBox(height: 4),
               Text('Boşta Sanal Nakit: ₺${fmtDotInt(st.cashBudgetTry.round())}', style: const TextStyle(fontSize: 12, color: Colors.white54)),
-              const SizedBox(height: 16),
+              if (avgScore != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    color: Colors.black.withOpacity(0.24),
+                    border: Border.all(color: _scoreCol(avgScore).withOpacity(0.45)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Portföy Befasım Puanı',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white70),
+                          ),
+                          Text(
+                            '${avgScore.toStringAsFixed(1)}/100 · ${_scoreGrade(avgScore)}',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _scoreCol(avgScore)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(
+                          value: (avgScore / 100.0).clamp(0.0, 1.0),
+                          minHeight: 6,
+                          backgroundColor: Colors.white.withOpacity(0.08),
+                          valueColor: AlwaysStoppedAnimation<Color>(_scoreCol(avgScore)),
+                        ),
+                      ),
+                      if (avgRisk != null) ...[
+                        const SizedBox(height: 5),
+                        Text(
+                          'Ağırlıklı Ortalama Risk: ${avgRisk.toStringAsFixed(1)} / 7',
+                          style: const TextStyle(fontSize: 10.5, color: Colors.white54),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
               Row(
                 children: [
                   GlassPillButton(label: 'Fon Ekle', icon: Icons.add_rounded, primary: true, onPressed: _openQuickBuySheet),
@@ -358,6 +439,25 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
                                   ),
                                   child: Text(p.code, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: BefasimColors.mint)),
                                 ),
+                                if (_liveFunds[p.code]?.befasimScore != null) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: _scoreCol(_liveFunds[p.code]!.befasimScore!).withOpacity(0.15),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: _scoreCol(_liveFunds[p.code]!.befasimScore!).withOpacity(0.4)),
+                                    ),
+                                    child: Text(
+                                      '${_liveFunds[p.code]!.befasimScore!.toStringAsFixed(0)} p',
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: _scoreCol(_liveFunds[p.code]!.befasimScore!),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                                 const SizedBox(width: 6),
                                 Text('Alış: ${p.addedDate}', style: const TextStyle(fontSize: 10, color: Colors.white38)),
                               ],
