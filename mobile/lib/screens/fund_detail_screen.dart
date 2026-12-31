@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/virtual_portfolio_store.dart';
 import '../widgets/glass_ui.dart';
 
 class FundDetailScreen extends StatefulWidget {
@@ -81,6 +82,70 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     if (r <= 4) return BefasimColors.amber;
     if (r == 5) return const Color(0xFFF97316);
     return BefasimColors.coral;
+  }
+
+  void _openAddToVirtualSheet(Fund f) {
+    final amtCtrl = TextEditingController(text: '25000');
+    String? err;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0E1A1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${f.code} — Sanal Sepete Ekle', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(
+                'Güncel fiyat: ${f.unitPrice != null ? '₺${f.unitPrice!.toStringAsFixed(6)}' : '—'}',
+                style: const TextStyle(fontSize: 12, color: BefasimColors.mint),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: amtCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Sanal Alım Tutarı (TL)'),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 8),
+                Text(err!, style: const TextStyle(color: BefasimColors.coral, fontSize: 12)),
+              ],
+              const SizedBox(height: 14),
+              ElevatedButton(
+                onPressed: () async {
+                  final amt = double.tryParse(amtCtrl.text.replaceAll(',', '.')) ?? 0;
+                  final msg = await VirtualPortfolioStore.buy(
+                    code: f.code,
+                    name: f.name,
+                    unitPrice: f.unitPrice ?? 0,
+                    amountTry: amt,
+                  );
+                  if (msg != null) {
+                    setModalState(() => err = msg);
+                    return;
+                  }
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('${f.code} sanal portföyüne eklendi!'),
+                        backgroundColor: BefasimColors.emerald,
+                      ),
+                    );
+                  }
+                },
+                child: const Text('Sanal Alım Yap'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -372,6 +437,17 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                       ),
                     ],
                   ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    GlassPillButton(
+                      label: 'Sanal Sepete Ekle',
+                      icon: Icons.add_chart_rounded,
+                      primary: true,
+                      onPressed: () => _openAddToVirtualSheet(f),
+                    ),
+                  ],
                 ),
               ],
             );

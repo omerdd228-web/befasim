@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/virtual_portfolio_store.dart';
 import '../widgets/glass_ui.dart';
+import 'fund_detail_screen.dart';
 
 class SimulatorScreen extends StatefulWidget {
   final ApiClient api;
@@ -12,18 +14,49 @@ class SimulatorScreen extends StatefulWidget {
 }
 
 class _SimulatorScreenState extends State<SimulatorScreen> {
+  int _mode = 0; // 0: Sanal Portföy, 1: Valör Simülatörü
+
+  // Sanal Portföy state
+  VirtualPortfolioState? _vp;
+  Map<String, Fund> _liveFunds = {};
+  bool _vpLoading = true;
+
+  // Valör Simülatörü state
   final _fromCtrl = TextEditingController();
   final _toCtrl = TextEditingController();
   final _amountCtrl = TextEditingController();
   int _remainingRights = 12;
   SwitchSimulation? _sim;
-  String? _error;
-  bool _loading = false;
+  String? _simError;
+  bool _simLoading = false;
 
-  Future<void> _run() async {
+  @override
+  void initState() {
+    super.initState();
+    _loadVirtualPortfolio();
+  }
+
+  Future<void> _loadVirtualPortfolio() async {
+    setState(() => _vpLoading = true);
+    final st = await VirtualPortfolioStore.load();
+    try {
+      final list = await widget.api.fetchFunds();
+      _liveFunds = {for (final f in list) f.code: f};
+    } catch (_) {
+      // Canlı fiyat alınamazsa maliyet fiyatını fallback olarak gösteririz
+    }
+    if (mounted) {
+      setState(() {
+        _vp = st;
+        _vpLoading = false;
+      });
+    }
+  }
+
+  Future<void> _runValorSim() async {
     setState(() {
-      _error = null;
-      _loading = true;
+      _simError = null;
+      _simLoading = true;
     });
     try {
       final res = await widget.api.simulateSwitch(
@@ -34,10 +67,115 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
       );
       setState(() => _sim = res);
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _simError = e.toString());
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() => _simLoading = false);
     }
+  }
+
+  void _openResetDialog() {
+    final budgetCtrl = TextEditingController(text: '100000');
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0E1A1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Sanal Portföyü Sıfırla', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 6),
+            const Text('Yeni başlangıç sanal bütçeni belirle; hak sayacı 12/12 olur.', style: TextStyle(fontSize: 12, color: Colors.white60)),
+            const SizedBox(height: 14),
+            TextField(controller: budgetCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Başlangıç Bütçesi (TL)')),
+            const SizedBox(height: 14),
+            ElevatedButton(
+              onPressed: () async {
+                final b = double.tryParse(budgetCtrl.text.replaceAll(',', '.')) ?? 100000;
+                await VirtualPortfolioStore.reset(initialBudget: b > 0 ? b : 100000);
+                if (ctx.mounted) Navigator.pop(ctx);
+                await _loadVirtualPortfolio();
+              },
+              child: const Text('Sıfırla ve Yeniden Başlat'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openQuickBuySheet() {
+    final codeCtrl = TextEditingController();
+    final amtCtrl = TextEditingController(text: '25000');
+    String? err;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0E1A1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Sanal Sepete Fon Ekle', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(
+                'Kullanılabilir sanal nakit: ₺${fmtDotInt((_vp?.cashBudgetTry ?? 0).round())}',
+                style: const TextStyle(fontSize: 12, color: BefasimColors.mint),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: codeCtrl,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(labelText: 'BEFAS Fon Kodu (örn: AET, VGA)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: amtCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Alım Tutarı (TL)'),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 8),
+                Text(err!, style: const TextStyle(color: BefasimColors.coral, fontSize: 12)),
+              ],
+              const SizedBox(height: 14),
+              ElevatedButton(
+                onPressed: () async {
+                  final code = codeCtrl.text.trim().toUpperCase();
+                  final amt = double.tryParse(amtCtrl.text.replaceAll(',', '.')) ?? 0;
+                  final fund = _liveFunds[code];
+                  if (fund == null || fund.unitPrice == null || fund.unitPrice! <= 0) {
+                    setModalState(() => err = 'Bu kodla güncel fiyatı olan bir BEFAS fonu bulunamadı.');
+                    return;
+                  }
+                  final msg = await VirtualPortfolioStore.buy(
+                    code: fund.code,
+                    name: fund.name,
+                    unitPrice: fund.unitPrice!,
+                    amountTry: amt,
+                  );
+                  if (msg != null) {
+                    setModalState(() => err = msg);
+                    return;
+                  }
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  await _loadVirtualPortfolio();
+                },
+                child: const Text('Canlı Fiyattan Sanal Al'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -51,7 +189,206 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 108),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 110),
+      children: [
+        // Top segmented pill toggle
+        GlassCard(
+          radius: 18,
+          padding: const EdgeInsets.all(5),
+          child: Row(
+            children: [
+              _modeTab(0, 'Sanal Portföy'),
+              _modeTab(1, 'Valör Simülatörü'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (_mode == 0) _buildVirtualPortfolio() else _buildValorSimulator(),
+      ],
+    );
+  }
+
+  Widget _modeTab(int idx, String label) {
+    final active = _mode == idx;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          setState(() => _mode = idx);
+          if (idx == 0) _loadVirtualPortfolio();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            color: active ? BefasimColors.emerald.withOpacity(0.25) : Colors.transparent,
+            border: Border.all(color: active ? BefasimColors.mint.withOpacity(0.55) : Colors.transparent),
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: active ? BefasimColors.mint : Colors.white60,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVirtualPortfolio() {
+    if (_vpLoading || _vp == null) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 60),
+        child: Center(child: CircularProgressIndicator(color: BefasimColors.mint)),
+      );
+    }
+
+    final st = _vp!;
+    double positionsValue = 0;
+    double positionsCost = 0;
+    for (final p in st.positions) {
+      final live = _liveFunds[p.code]?.unitPrice ?? p.avgBuyPrice;
+      positionsValue += p.shares * live;
+      positionsCost += p.costTry;
+    }
+    final totalValue = st.cashBudgetTry + positionsValue;
+    final totalPnL = positionsValue - positionsCost;
+    final pnlPct = positionsCost > 0 ? (totalPnL / positionsCost) * 100 : 0.0;
+    final pnlColor = totalPnL >= 0 ? BefasimColors.mint : BefasimColors.coral;
+
+    return Column(
+      children: [
+        GlassCard(
+          glow: true,
+          radius: 26,
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('SANAL PORTFÖY DEĞERİ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: Colors.white70)),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: BefasimColors.emerald.withOpacity(0.18),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: BefasimColors.mint.withOpacity(0.35)),
+                    ),
+                    child: Text('${st.remainingRights} / 12 Hak', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: BefasimColors.mint)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text('₺${fmtDotInt(totalValue.round())}', style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+              const SizedBox(height: 4),
+              Text(
+                'Kâr/Zarar: ${totalPnL >= 0 ? '+' : '-'}₺${fmtDotInt(totalPnL.abs().round())} (${pnlPct >= 0 ? '+' : ''}%${pnlPct.toStringAsFixed(2)})',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pnlColor),
+              ),
+              const SizedBox(height: 4),
+              Text('Boşta Sanal Nakit: ₺${fmtDotInt(st.cashBudgetTry.round())}', style: const TextStyle(fontSize: 12, color: Colors.white54)),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  GlassPillButton(label: 'Fon Ekle', icon: Icons.add_rounded, primary: true, onPressed: _openQuickBuySheet),
+                  const SizedBox(width: 10),
+                  GlassPillButton(label: 'Sıfırla', icon: Icons.refresh_rounded, onPressed: _openResetDialog),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (st.positions.isEmpty)
+          GlassCard(
+            padding: const EdgeInsets.all(22),
+            child: const Column(
+              children: [
+                Icon(Icons.pie_chart_outline_rounded, size: 36, color: BefasimColors.mint),
+                SizedBox(height: 10),
+                Text('Sanal sepetin henüz boş', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                SizedBox(height: 6),
+                Text(
+                  'Yukarıdaki "Fon Ekle" butonundan veya Keşfet → Fon Detay ekranındaki "Sanal Sepete Ekle" butonuyla gerçek BEFAS fonlarını sıfır riskle test edebilirsin.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: Colors.white60, height: 1.45),
+                ),
+              ],
+            ),
+          )
+        else
+          Column(
+            children: st.positions.map((p) {
+              final live = _liveFunds[p.code]?.unitPrice ?? p.avgBuyPrice;
+              final currVal = p.shares * live;
+              final pnl = currVal - p.costTry;
+              final pct = p.costTry > 0 ? (pnl / p.costTry) * 100 : 0.0;
+              final col = pnl >= 0 ? BefasimColors.mint : BefasimColors.coral;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: GlassCard(
+                  radius: 20,
+                  padding: const EdgeInsets.all(14),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => FundDetailScreen(api: widget.api, fundCode: p.code, initialName: p.name),
+                      ),
+                    ).then((_) => _loadVirtualPortfolio());
+                  },
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: BefasimColors.emerald.withOpacity(0.18),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(p.code, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: BefasimColors.mint)),
+                                ),
+                                const SizedBox(width: 6),
+                                Text('Alış: ${p.addedDate}', style: const TextStyle(fontSize: 10, color: Colors.white38)),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 3),
+                            Text('₺${fmtDotInt(currVal.round())} · ${pnl >= 0 ? '+' : '-'}₺${fmtDotInt(pnl.abs().round())} (${pct >= 0 ? '+' : ''}%${pct.toStringAsFixed(1)})', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: col)),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Sanal Sat',
+                        onPressed: () async {
+                          await VirtualPortfolioStore.sellPosition(p.code, live);
+                          await _loadVirtualPortfolio();
+                        },
+                        icon: const Icon(Icons.delete_outline_rounded, color: Colors.white54),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildValorSimulator() {
+    return Column(
       children: [
         GlassCard(
           glow: true,
@@ -62,23 +399,11 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
               const SizedBox(height: 4),
               const Text('Fon geçişi öncesi valör boşluğunu ve kalan yıllık hak etkisini gör.', style: TextStyle(fontSize: 12, color: Colors.white60)),
               const SizedBox(height: 16),
-              TextField(
-                controller: _fromCtrl,
-                textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(labelText: 'Çıkılacak Fon Kodu'),
-              ),
+              TextField(controller: _fromCtrl, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Çıkılacak Fon Kodu')),
               const SizedBox(height: 10),
-              TextField(
-                controller: _toCtrl,
-                textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(labelText: 'Geçilecek BEFAS Fon Kodu'),
-              ),
+              TextField(controller: _toCtrl, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Geçilecek BEFAS Fon Kodu')),
               const SizedBox(height: 10),
-              TextField(
-                controller: _amountCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Aktarılacak Tutar (TL)'),
-              ),
+              TextField(controller: _amountCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Aktarılacak Tutar (TL)')),
               const SizedBox(height: 14),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -105,16 +430,16 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
               Row(
                 children: [
                   GlassPillButton(
-                    label: _loading ? 'Hesaplanıyor...' : 'Valör & Maliyet Hesapla',
+                    label: _simLoading ? 'Hesaplanıyor...' : 'Valör & Maliyet Hesapla',
                     icon: Icons.compare_arrows_rounded,
                     primary: true,
-                    onPressed: _run,
+                    onPressed: _runValorSim,
                   ),
                 ],
               ),
-              if (_error != null) ...[
+              if (_simError != null) ...[
                 const SizedBox(height: 10),
-                Text(_error!, style: const TextStyle(color: BefasimColors.coral, fontSize: 12)),
+                Text(_simError!, style: const TextStyle(color: BefasimColors.coral, fontSize: 12)),
               ],
             ],
           ),
