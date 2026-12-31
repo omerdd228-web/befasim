@@ -36,13 +36,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
   double _pctTahvil = 20;
 
   ExitCalcResult? _exitResult;
-  late Future<List<Fund>> _topFundsFuture;
+  List<Fund> _topFunds = [];
+  bool _loadingTopFunds = true;
 
   @override
   void initState() {
     super.initState();
-    _topFundsFuture = widget.api.fetchFunds();
+    _loadTopFundsInstant();
     _loadSaved();
+  }
+
+
+  Future<void> _loadTopFundsInstant() async {
+    final cached = await widget.api.getCachedFunds();
+    if (mounted && cached.isNotEmpty) {
+      setState(() {
+        _topFunds = cached.take(3).toList();
+        _loadingTopFunds = false;
+      });
+    }
+    try {
+      final fresh = await widget.api.fetchFunds(sort: 'score');
+      if (mounted && fresh.isNotEmpty) {
+        setState(() {
+          _topFunds = fresh.take(3).toList();
+          _loadingTopFunds = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingTopFunds = false);
+    }
   }
 
   Future<void> _loadSaved() async {
@@ -703,16 +726,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
             children: [
               const Text('Öne Çıkan BEFAS Fonları', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),
-              FutureBuilder<List<Fund>>(
-                future: _topFundsFuture,
-                builder: (context, snap) {
-                  if (snap.connectionState == ConnectionState.waiting) {
+              Builder(
+                builder: (context) {
+                  if (_loadingTopFunds && _topFunds.isEmpty) {
                     return const Padding(
                       padding: EdgeInsets.symmetric(vertical: 16),
                       child: Center(child: CircularProgressIndicator(color: BefasimColors.mint)),
                     );
                   }
-                  final items = (snap.data ?? []).take(3).toList();
+                  final items = _topFunds;
                   if (items.isEmpty) {
                     return const Text('Canlı fon listesi yükleniyor veya henüz veri yok.', style: TextStyle(fontSize: 12, color: Colors.white54));
                   }

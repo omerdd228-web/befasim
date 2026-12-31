@@ -111,9 +111,7 @@ class GlassCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final content = ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: Container(
+      child: Container(
           padding: padding,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(radius),
@@ -146,7 +144,6 @@ class GlassCard extends StatelessWidget {
           ),
           child: child,
         ),
-      ),
     );
 
     if (onTap == null) return content;

@@ -15,6 +15,7 @@ class Fund {
   final double? ret5yPct;
   final double? categoryRankPct;
   final double? befasimScore;
+  final double? categoryScore;
   final String? scoreGrade;
 
   Fund({
@@ -34,6 +35,7 @@ class Fund {
     this.ret5yPct,
     this.categoryRankPct,
     this.befasimScore,
+    this.categoryScore,
     this.scoreGrade,
   });
 
@@ -54,6 +56,7 @@ class Fund {
         ret5yPct: (j['ret_5y_pct'] as num?)?.toDouble(),
         categoryRankPct: (j['category_rank_pct'] as num?)?.toDouble(),
         befasimScore: (j['befasim_score'] as num?)?.toDouble(),
+        categoryScore: (j['category_score'] as num?)?.toDouble(),
         scoreGrade: j['score_grade'] as String?,
       );
 }

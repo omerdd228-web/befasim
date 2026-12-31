@@ -21,7 +21,17 @@ class _ChatMsg {
 
 class AiScreen extends StatefulWidget {
   final ApiClient api;
-  const AiScreen({super.key, required this.api});
+  final bool asPage;
+  final String? initialFundCode;
+  final String? autoPrompt;
+
+  const AiScreen({
+    super.key,
+    required this.api,
+    this.asPage = false,
+    this.initialFundCode,
+    this.autoPrompt,
+  });
 
   @override
   State<AiScreen> createState() => _AiScreenState();
@@ -80,6 +90,7 @@ class _AiScreenState extends State<AiScreen> {
     try {
       final res = await widget.api.askAi(
         question: text,
+        fundCode: widget.initialFundCode,
         history: historyPayload,
       );
       if (!mounted) return;
@@ -199,6 +210,15 @@ class _AiScreenState extends State<AiScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    final ap = widget.autoPrompt;
+    if (ap != null && ap.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _send(ap));
+    }
+  }
+
+  @override
   void dispose() {
     _ctrl.dispose();
     _scrollCtrl.dispose();
@@ -207,7 +227,7 @@ class _AiScreenState extends State<AiScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final content = Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -437,7 +457,7 @@ class _AiScreenState extends State<AiScreen> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 2, 16, 98),
+          padding: EdgeInsets.fromLTRB(16, 2, 16, widget.asPage ? 20 : 98),
           child: Column(
             children: [
               Row(
@@ -501,6 +521,21 @@ class _AiScreenState extends State<AiScreen> {
           ),
         ),
       ],
+    );
+    if (!widget.asPage) return content;
+    return AuroraBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: Text(
+            widget.initialFundCode != null
+                ? '${widget.initialFundCode} · AI Analiz'
+                : 'Befasım AI',
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+        ),
+        body: content,
+      ),
     );
   }
 }

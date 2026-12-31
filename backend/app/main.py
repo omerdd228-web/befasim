@@ -250,6 +250,27 @@ def _attach_batch_scores(cur, funds: list[dict]) -> dict[str, dict]:
         else:
             f["befasim_score"] = None
             f["score_grade"] = None
+
+    # Kategori içi kıyaslama puanı (0-100): her fon sadece kendi kategorisindeki rakipleriyle yarışır
+    by_cat: dict[str, list[dict]] = defaultdict(list)
+    for f in funds:
+        if f.get("befasim_score") is not None:
+            by_cat[f.get("category") or "Diğer"].append(f)
+
+    for cat_funds in by_cat.values():
+        scores = [float(x["befasim_score"]) for x in cat_funds]
+        lo, hi = min(scores), max(scores)
+        for x in cat_funds:
+            if len(cat_funds) == 1 or hi == lo:
+                x["category_score"] = round(float(x["befasim_score"]), 1)
+            else:
+                norm = (float(x["befasim_score"]) - lo) / (hi - lo)
+                # 40-100 aralığına normalize ederek kategori lideri ve sıralamayı net göster
+                x["category_score"] = round(40.0 + norm * 60.0, 1)
+    for f in funds:
+        if "category_score" not in f:
+            f["category_score"] = None
+
     return details
 
 
@@ -262,7 +283,7 @@ def health():
 def list_funds(
     category: Optional[str] = Query(default=None),
     q: Optional[str] = Query(default=None),
-    sort: str = Query(default="score", pattern="^(score|ret_365d)$"),
+    sort: str = Query(default="score", pattern="^(score|category_score|ret_365d)$"),
     limit: int = Query(default=100, ge=1, le=500),
 ):
     with get_conn() as conn, conn.cursor() as cur:
@@ -285,6 +306,15 @@ def list_funds(
                 x.get("befasim_score") is not None,
                 x.get("befasim_score") if x.get("befasim_score") is not None else -1.0,
                 x.get("ret_365d_pct") if x.get("ret_365d_pct") is not None else -9999.0,
+            ),
+            reverse=True,
+        )
+    elif sort == "category_score":
+        items.sort(
+            key=lambda x: (
+                x.get("category_score") is not None,
+                x.get("category_score") if x.get("category_score") is not None else -1.0,
+                x.get("befasim_score") if x.get("befasim_score") is not None else -1.0,
             ),
             reverse=True,
         )
@@ -472,7 +502,20 @@ def ai_chat(req: AiChatRequest):
 
     scored_funds = [f for f in all_funds if f.get("befasim_score") is not None]
     scored_funds.sort(key=lambda x: x["befasim_score"], reverse=True)
-    top_funds = scored_funds[:15]
+    top_funds = scored_funds[:10]
+
+    # Her kategoriden en yüksek puanlı ilk 2 fon (PPF dışındaki çeşitlerin de adil görünmesi için)
+    cat_groups: dict[str, list[dict]] = defaultdict(list)
+    for f in scored_funds:
+        cat_groups[f.get("category") or "Diğer"].append(f)
+    cat_leaders_lines = []
+    for cat_name, cf in sorted(cat_groups.items()):
+        for f in cf[:2]:
+            cat_leaders_lines.append(
+                f"- [{cat_name}] {f['code']} ({f['name']}) | Genel: {f['befasim_score']}/100 | "
+                f"Kategori İçi: {f.get('category_score')}/100 | Risk: {f.get('risk_value') or '—'}/7 | "
+                f"1Y: {f.get('ret_365d_pct')}%"
+            )
 
     focused_funds = [f for f in all_funds if f["code"] in mentioned_codes][:4]
 
@@ -511,6 +554,8 @@ def ai_chat(req: AiChatRequest):
         "5. 2026 BES kuralları: Devlet katkısı %20, yıllık fon değiştirme hakkı 12.\n\n"
         f"EN YÜKSEK PUANLI İLK {len(top_funds)} BEFAS FONU:\n"
         + ("\n".join(summary_lines) if summary_lines else "Henüz yeterli puanlanmış fon verisi yok.")
+        + "\n\nKATEGORİ LİDERLERİ (PPF DIŞI ÇEŞİTLİLİK İÇİN HER KATEGORİDEN İLK 2):\n"
+        + ("\n".join(cat_leaders_lines) if cat_leaders_lines else "—")
     )
     if detail_lines:
         system_prompt += "\n\nSORUDA GEÇEN / ODAKLANILAN FONLARIN 12 METRİK DETAYI:\n" + "\n\n".join(detail_lines)

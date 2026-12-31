@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 
 class ApiClient {
@@ -8,12 +9,34 @@ class ApiClient {
     defaultValue: 'http://10.0.2.2:8000',
   );
 
+  static const _fundsCacheKey = 'cached_befas_funds_v1';
+  static List<Fund>? _memoryFunds;
+
+  /// Uygulama açıldığı anda 0 ms içinde son gerçek Supabase verilerini döndürür.
+  Future<List<Fund>> getCachedFunds() async {
+    if (_memoryFunds != null && _memoryFunds!.isNotEmpty) {
+      return _memoryFunds!;
+    }
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString(_fundsCacheKey);
+      if (raw != null && raw.isNotEmpty) {
+        final list = jsonDecode(raw) as List<dynamic>;
+        _memoryFunds = list.map((e) => Fund.fromJson(e as Map<String, dynamic>)).toList();
+        return _memoryFunds!;
+      }
+    } catch (_) {}
+    return [];
+  }
+
   Future<List<Fund>> fetchFunds({
     String? category,
     String? query,
     String sort = 'score',
   }) async {
     final params = <String, String>{'sort': sort};
+    final isUnfiltered = (category == null || category.isEmpty || category == 'Tümü') &&
+        (query == null || query.trim().isEmpty);
     if (category != null && category.isNotEmpty && category != 'Tümü') {
       params['category'] = category;
     }
@@ -27,7 +50,16 @@ class ApiClient {
     }
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final list = body['items'] as List<dynamic>;
-    return list.map((e) => Fund.fromJson(e as Map<String, dynamic>)).toList();
+    final parsed = list.map((e) => Fund.fromJson(e as Map<String, dynamic>)).toList();
+
+    if (isUnfiltered && sort == 'score' && parsed.isNotEmpty) {
+      _memoryFunds = parsed;
+      try {
+        final sp = await SharedPreferences.getInstance();
+        await sp.setString(_fundsCacheKey, jsonEncode(list));
+      } catch (_) {}
+    }
+    return parsed;
   }
 
   Future<FundDetailData> fetchFundHistory(String code, {int days = 90}) async {

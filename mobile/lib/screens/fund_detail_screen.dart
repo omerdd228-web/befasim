@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../services/api_client.dart';
 import '../services/virtual_portfolio_store.dart';
 import '../widgets/glass_ui.dart';
+import 'ai_screen.dart';
 
 class FundDetailScreen extends StatefulWidget {
   final ApiClient api;
@@ -577,6 +578,24 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                       icon: Icons.add_chart_rounded,
                       primary: true,
                       onPressed: () => _openAddToVirtualSheet(f),
+                    ),
+                    const SizedBox(width: 10),
+                    GlassPillButton(
+                      label: "Befasım AI'a Sor",
+                      icon: Icons.auto_awesome_rounded,
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => AiScreen(
+                              api: widget.api,
+                              asPage: true,
+                              initialFundCode: f.code,
+                              autoPrompt:
+                                  '${f.code} (${f.name}) fonunun 12 metrikli Befasım Puanını, güçlü ve zayıf yönlerini ve risk-getiri dengesini objektif analiz et.',
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),

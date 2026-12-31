@@ -129,7 +129,7 @@ class _HomeShellState extends State<HomeShell> {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(32),
               child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                 child: Container(
                   height: 68,
                   padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -148,7 +148,7 @@ class _HomeShellState extends State<HomeShell> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
-                      _navItem(0, Icons.home_rounded, 'Kokpit'),
+                      _navItem(0, Icons.home_rounded, 'Ana Sayfa'),
                       _navItem(1, Icons.swap_horiz_rounded, 'Simülatör'),
                       _navItem(2, Icons.explore_rounded, 'Keşfet'),
                       _navItem(3, Icons.auto_awesome_rounded, 'Befasım AI'),
@@ -170,8 +170,8 @@ class _HomeShellState extends State<HomeShell> {
       behavior: HitTestBehavior.opaque,
       onTap: () => _goToTab(idx),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        duration: Duration.zero,
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 8),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(24),
           color: active ? BefasimColors.emerald.withOpacity(0.18) : Colors.transparent,
@@ -184,7 +184,7 @@ class _HomeShellState extends State<HomeShell> {
             Text(
               label,
               style: TextStyle(
-                fontSize: 9.5,
+                fontSize: 9.0,
                 fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                 color: active ? BefasimColors.mint : Colors.white54,
               ),

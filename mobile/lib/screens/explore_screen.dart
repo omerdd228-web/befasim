@@ -16,23 +16,54 @@ class _ExploreScreenState extends State<ExploreScreen> {
   final _searchCtrl = TextEditingController();
   final _categories = const ['Tümü', 'Altın', 'Hisse', 'Yabancı', 'Dış Borçlanma', 'Para Piyasası', 'Katılım'];
   String _selectedCategory = 'Tümü';
-  String _sortMode = 'score'; // 'score' | 'ret_365d'
-  late Future<List<Fund>> _future;
+  String _sortMode = 'score'; // 'score' | 'category_score' | 'ret_365d'
+  List<Fund> _items = [];
+  bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _future = widget.api.fetchFunds(sort: _sortMode);
+    _initInstant();
   }
 
-  void _reload() {
-    setState(() {
-      _future = widget.api.fetchFunds(
+  Future<void> _initInstant() async {
+    final cached = await widget.api.getCachedFunds();
+    if (mounted && cached.isNotEmpty) {
+      setState(() {
+        _items = cached;
+        _loading = false;
+      });
+    }
+    await _reload(showSpinner: cached.isEmpty);
+  }
+
+  Future<void> _reload({bool showSpinner = true}) async {
+    if (showSpinner && mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final res = await widget.api.fetchFunds(
         category: _selectedCategory,
         query: _searchCtrl.text,
         sort: _sortMode,
       );
-    });
+      if (!mounted) return;
+      setState(() {
+        _items = res;
+        _loading = false;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        if (_items.isEmpty) _error = e.toString();
+      });
+    }
   }
 
   Color _scoreColor(double score) {
@@ -99,8 +130,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   _selectedCategory = cat;
                   _reload();
                 },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
+                child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(20),
@@ -122,15 +152,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
             },
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-          child: Row(
+        SizedBox(
+          height: 40,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
             children: [
-              const Icon(Icons.sort_rounded, size: 15, color: Colors.white54),
-              const SizedBox(width: 6),
-              const Text('Sırala:', style: TextStyle(fontSize: 11, color: Colors.white54)),
+              const Center(child: Icon(Icons.sort_rounded, size: 15, color: Colors.white54)),
               const SizedBox(width: 8),
-              _sortChip('score', 'En Yüksek Puanlılar', Icons.verified_rounded),
+              _sortChip('score', 'Genel Puan', Icons.verified_rounded),
+              const SizedBox(width: 8),
+              _sortChip('category_score', 'Kategori Liderleri', Icons.emoji_events_rounded),
               const SizedBox(width: 8),
               _sortChip('ret_365d', '1Y Getiri', Icons.trending_up_rounded),
             ],
@@ -139,150 +171,152 @@ class _ExploreScreenState extends State<ExploreScreen> {
         Expanded(
           child: RefreshIndicator(
             color: BefasimColors.mint,
-            onRefresh: () async => _reload(),
-            child: FutureBuilder<List<Fund>>(
-              future: _future,
-              builder: (context, snap) {
-                if (snap.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator(color: BefasimColors.mint));
-                }
-                if (snap.hasError) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        'Bağlantı hatası: ${snap.error}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: BefasimColors.coral),
-                      ),
-                    ),
-                  );
-                }
-                final items = snap.data ?? [];
-                if (items.isEmpty) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'Henüz fon kaydı yok.\nGitHub → Actions → Günlük BEFAS Veri Senkronizasyonu iş akışını çalıştırarak gerçek fonları çekebilirsiniz.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white60, height: 1.5),
-                      ),
-                    ),
-                  );
-                }
-                return ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 108),
-                  itemCount: items.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
-                  itemBuilder: (context, i) {
-                    final f = items[i];
-                    final ret = f.ret365dPct;
-                    final retColor = ret == null
-                        ? Colors.white54
-                        : ret >= 0
-                            ? BefasimColors.mint
-                            : BefasimColors.coral;
-                    final score = f.befasimScore;
-                    final scColor = score != null ? _scoreColor(score) : Colors.white38;
-                    return GlassCard(
-                      radius: 20,
-                      padding: const EdgeInsets.all(14),
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => FundDetailScreen(
-                              api: widget.api,
-                              fundCode: f.code,
-                              initialName: f.name,
-                            ),
-                          ),
-                        );
-                      },
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: BefasimColors.emerald.withOpacity(0.18),
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(color: BefasimColors.mint.withOpacity(0.35)),
-                                      ),
-                                      child: Text(
-                                        f.code,
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          color: BefasimColors.mint,
-                                        ),
-                                      ),
-                                    ),
-                                    if (score != null)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          color: scColor.withOpacity(0.15),
-                                          borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(color: scColor.withOpacity(0.45)),
-                                        ),
-                                        child: Text(
-                                          '${score.toStringAsFixed(0)} · ${f.scoreGrade ?? ''}',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w700,
-                                            color: scColor,
-                                          ),
-                                        ),
-                                      ),
-                                    Text(f.category, style: const TextStyle(fontSize: 11, color: Colors.white54)),
-                                  ],
-                                ),
-                                const SizedBox(height: 7),
-                                Text(
-                                  f.name,
-                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, height: 1.3),
-                                ),
-                                const SizedBox(height: 5),
-                                Text(
-                                  'Risk ${f.riskValue > 0 ? '${f.riskValue}/7' : '—'} · Satış T+${f.sellValorDays} · Alış T+${f.buyValorDays}',
-                                  style: const TextStyle(fontSize: 11, color: Colors.white54),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                ret != null ? '${ret >= 0 ? '+' : ''}%${ret.toStringAsFixed(1)}' : '—',
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: retColor),
-                              ),
-                              const Text('1Y Getiri', style: TextStyle(fontSize: 10, color: Colors.white38)),
-                              const SizedBox(height: 8),
-                              const Icon(Icons.chevron_right_rounded, size: 18, color: Colors.white38),
-                            ],
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
+            onRefresh: () => _reload(showSpinner: false),
+            child: _buildList(),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildList() {
+    if (_loading && _items.isEmpty) {
+      return const Center(child: CircularProgressIndicator(color: BefasimColors.mint));
+    }
+    if (_error != null && _items.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'Bağlantı hatası: $_error',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: BefasimColors.coral),
+          ),
+        ),
+      );
+    }
+    if (_items.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Henüz fon kaydı yok.\nGitHub → Actions → Günlük BEFAS Veri Senkronizasyonu iş akışını çalıştırarak gerçek fonları çekebilirsiniz.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white60, height: 1.5),
+          ),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 108),
+      itemCount: _items.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (context, i) {
+        final f = _items[i];
+        final ret = f.ret365dPct;
+        final retColor = ret == null
+            ? Colors.white54
+            : ret >= 0
+                ? BefasimColors.mint
+                : BefasimColors.coral;
+        final shownScore = _sortMode == 'category_score' ? f.categoryScore : f.befasimScore;
+        final scColor = shownScore != null ? _scoreColor(shownScore) : Colors.white38;
+        final scLabel = _sortMode == 'category_score'
+            ? (shownScore != null ? 'Kat ${shownScore.toStringAsFixed(0)}' : '')
+            : (shownScore != null ? '${shownScore.toStringAsFixed(0)} · ${f.scoreGrade ?? ''}' : '');
+
+        return GlassCard(
+          radius: 20,
+          padding: const EdgeInsets.all(14),
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => FundDetailScreen(
+                  api: widget.api,
+                  fundCode: f.code,
+                  initialName: f.name,
+                ),
+              ),
+            );
+          },
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: BefasimColors.emerald.withOpacity(0.18),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: BefasimColors.mint.withOpacity(0.35)),
+                          ),
+                          child: Text(
+                            f.code,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: BefasimColors.mint,
+                            ),
+                          ),
+                        ),
+                        if (shownScore != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: scColor.withOpacity(0.15),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: scColor.withOpacity(0.45)),
+                            ),
+                            child: Text(
+                              scLabel,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: scColor,
+                              ),
+                            ),
+                          ),
+                        Text(f.category, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      f.name,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, height: 1.3),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Risk ${f.riskValue > 0 ? '${f.riskValue}/7' : '—'} · Satış T+${f.sellValorDays} · Alış T+${f.buyValorDays}',
+                      style: const TextStyle(fontSize: 11, color: Colors.white54),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    ret != null ? '${ret >= 0 ? '+' : ''}%${ret.toStringAsFixed(1)}' : '—',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: retColor),
+                  ),
+                  const Text('1Y Getiri', style: TextStyle(fontSize: 10, color: Colors.white38)),
+                  const SizedBox(height: 8),
+                  const Icon(Icons.chevron_right_rounded, size: 18, color: Colors.white38),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -294,8 +328,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         _sortMode = mode;
         _reload();
       },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+      child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
