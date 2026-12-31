@@ -1,5 +1,7 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'services/api_client.dart';
+import 'widgets/glass_ui.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/simulator_screen.dart';
 import 'screens/explore_screen.dart';
@@ -14,60 +16,47 @@ class BefasimApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final baseTheme = ThemeData.dark(useMaterial3: true);
+    final base = ThemeData.dark(useMaterial3: true);
     return MaterialApp(
       title: 'Befasım',
       debugShowCheckedModeBanner: false,
-      theme: baseTheme.copyWith(
-        scaffoldBackgroundColor: const Color(0xFF0B1120),
+      theme: base.copyWith(
+        scaffoldBackgroundColor: BefasimColors.bg,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF10B981),
+          seedColor: BefasimColors.emerald,
           brightness: Brightness.dark,
-          surface: const Color(0xFF0F172A),
+          surface: const Color(0xFF0E171B),
         ),
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF0B1120),
+          backgroundColor: Colors.transparent,
           elevation: 0,
+          scrolledUnderElevation: 0,
           centerTitle: false,
-        ),
-        cardTheme: CardTheme(
-          color: const Color(0xFF111C33),
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: Color(0x1FFFFFFF)),
-          ),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: const Color(0xFF0F172A),
+          fillColor: Colors.black.withOpacity(0.28),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Color(0x22FFFFFF)),
+            borderSide: const BorderSide(color: Color(0x1FFFFFFF)),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Color(0x22FFFFFF)),
+            borderSide: const BorderSide(color: Color(0x1FFFFFFF)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Color(0xFF10B981), width: 1.5),
+            borderSide: const BorderSide(color: BefasimColors.mint, width: 1.4),
           ),
         ),
         elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF10B981),
+            backgroundColor: BefasimColors.emerald,
             foregroundColor: const Color(0xFF022C22),
-            minimumSize: const Size.fromHeight(50),
-            textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ),
-        ),
-        navigationBarTheme: NavigationBarThemeData(
-          backgroundColor: const Color(0xFF0F172A),
-          indicatorColor: const Color(0x2610B981),
-          labelTextStyle: WidgetStateProperty.all(
-            const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+            minimumSize: const Size.fromHeight(48),
+            textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           ),
         ),
       ),
@@ -87,44 +76,118 @@ class _HomeShellState extends State<HomeShell> {
   final _api = ApiClient();
   int _index = 0;
 
+  void _goToTab(int i) => setState(() => _index = i);
+
   @override
   Widget build(BuildContext context) {
     final pages = [
-      DashboardScreen(api: _api),
+      DashboardScreen(api: _api, onOpenSimulator: () => _goToTab(1)),
       SimulatorScreen(api: _api),
       ExploreScreen(api: _api),
       const AlarmsScreen(),
     ];
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Image.asset('assets/icon/app_icon.png', width: 32, height: 32),
+    return AuroraBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBody: true,
+        appBar: AppBar(
+          title: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.asset('assets/icon/app_icon.png', width: 34, height: 34),
+              ),
+              const SizedBox(width: 10),
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Befasım', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, letterSpacing: -0.3)),
+                  Text('Emeklilik & BEFAS', style: TextStyle(fontSize: 11, color: Colors.white54)),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              onPressed: () => _goToTab(2),
+              icon: const Icon(Icons.search, color: Colors.white70),
             ),
-            const SizedBox(width: 10),
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Befasım', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                Text('BEFAS Karar Kokpiti', style: TextStyle(fontSize: 11, color: Colors.white54)),
-              ],
+            IconButton(
+              onPressed: () => _goToTab(3),
+              icon: const Icon(Icons.notifications_outlined, color: Colors.white70),
+            ),
+            const SizedBox(width: 6),
+          ],
+        ),
+        body: pages[_index],
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(32),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                child: Container(
+                  height: 68,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(32),
+                    color: const Color(0xAA101B1F),
+                    border: Border.all(color: Colors.white.withOpacity(0.14), width: 1),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.45),
+                        blurRadius: 24,
+                        offset: const Offset(0, 10),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _navItem(0, Icons.home_rounded, 'Kokpit'),
+                      _navItem(1, Icons.swap_horiz_rounded, 'Simülatör'),
+                      _navItem(2, Icons.explore_rounded, 'Keşfet'),
+                      _navItem(3, Icons.notifications_rounded, 'Alarmlar'),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _navItem(int idx, IconData icon, String label) {
+    final active = _index == idx;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _goToTab(idx),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          color: active ? BefasimColors.emerald.withOpacity(0.18) : Colors.transparent,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 22, color: active ? BefasimColors.mint : Colors.white54),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                color: active ? BefasimColors.mint : Colors.white54,
+              ),
             ),
           ],
         ),
-      ),
-      body: pages[_index],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Kokpit'),
-          NavigationDestination(icon: Icon(Icons.swap_horiz), label: 'Simülatör'),
-          NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: 'Keşfet'),
-          NavigationDestination(icon: Icon(Icons.notifications_outlined), selectedIcon: Icon(Icons.notifications), label: 'Alarmlar'),
-        ],
       ),
     );
   }

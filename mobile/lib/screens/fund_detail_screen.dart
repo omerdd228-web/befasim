@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../widgets/glass_ui.dart';
 
 class FundDetailScreen extends StatefulWidget {
   final ApiClient api;
@@ -26,15 +27,12 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
   @override
   void initState() {
     super.initState();
-    // Tüm geçmiş veriyi bir kez çek (5Y); sekme geçişleri ağa gitmeden 0 ms'de yapılır.
     _future = widget.api.fetchFundHistory(widget.fundCode, days: 1825);
   }
 
   void _setRange(int days) {
     if (_days == days) return;
-    setState(() {
-      _days = days;
-    });
+    setState(() => _days = days);
   }
 
   List<FundPricePoint> _sliceHistory(List<FundPricePoint> all, int days) {
@@ -62,25 +60,11 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     return '${v >= 0 ? '+' : ''}%${v.toStringAsFixed(1)}';
   }
 
-  String _fmtInt(int? v) {
-    if (v == null) return '—';
-    final s = v.abs().toString();
-    final buf = StringBuffer();
-    for (var i = 0; i < s.length; i++) {
-      final posFromEnd = s.length - i;
-      buf.write(s[i]);
-      if (posFromEnd > 1 && posFromEnd % 3 == 1) {
-        buf.write('.');
-      }
-    }
-    return v < 0 ? '-${buf.toString()}' : buf.toString();
-  }
-
   String _fmtMoney(double? v) {
     if (v == null) return '—';
     if (v >= 1e9) return '₺${(v / 1e9).toStringAsFixed(2)} Mr';
     if (v >= 1e6) return '₺${(v / 1e6).toStringAsFixed(1)} Mn';
-    return '₺${_fmtInt(v.round())}';
+    return '₺${fmtDotInt(v.round())}';
   }
 
   String _fmtShortDate(String iso) {
@@ -93,74 +77,77 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
   }
 
   Color _riskColor(int r) {
-    if (r <= 2) return const Color(0xFF10B981);
-    if (r <= 4) return const Color(0xFFF59E0B);
+    if (r <= 2) return BefasimColors.mint;
+    if (r <= 4) return BefasimColors.amber;
     if (r == 5) return const Color(0xFFF97316);
-    return const Color(0xFFF43F5E);
+    return BefasimColors.coral;
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.fundCode, style: const TextStyle(fontWeight: FontWeight.w800)),
-      ),
-      body: FutureBuilder<FundDetailData>(
-        future: _future,
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snap.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text('Detay alınamadı: ${snap.error}', textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent)),
-              ),
-            );
-          }
-
-          final data = snap.data!;
-          final f = data.fund;
-          final pts = _sliceHistory(data.history, _days);
-          final periodRet = _calcPeriodReturn(pts);
-          final isPositive = (periodRet ?? 0) >= 0;
-          final lineColor = isPositive ? const Color(0xFF10B981) : const Color(0xFFF43F5E);
-
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-            children: [
-              // Badges & Full Name
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0x2210B981),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(f.code, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF34D399))),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E293B),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(f.category, style: const TextStyle(fontSize: 12, color: Colors.white70)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(f.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.3)),
-              const SizedBox(height: 4),
-              Text(f.companyName, style: const TextStyle(fontSize: 12, color: Colors.white54)),
-              const SizedBox(height: 16),
-
-              // Modern Price + Instant Interactive Chart Card
-              Card(
+    return AuroraBackground(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          title: Text(widget.fundCode, style: const TextStyle(fontWeight: FontWeight.w800)),
+        ),
+        body: FutureBuilder<FundDetailData>(
+          future: _future,
+          builder: (context, snap) {
+            if (snap.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator(color: BefasimColors.mint));
+            }
+            if (snap.hasError) {
+              return Center(
                 child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text('Detay alınamadı: ${snap.error}', textAlign: TextAlign.center, style: const TextStyle(color: BefasimColors.coral)),
+                ),
+              );
+            }
+
+            final data = snap.data!;
+            final f = data.fund;
+            final pts = _sliceHistory(data.history, _days);
+            final periodRet = _calcPeriodReturn(pts);
+            final isPositive = (periodRet ?? 0) >= 0;
+            final lineColor = isPositive ? BefasimColors.mint : BefasimColors.coral;
+
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: BefasimColors.emerald.withOpacity(0.18),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: BefasimColors.mint.withOpacity(0.4)),
+                      ),
+                      child: Text(f.code, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: BefasimColors.mint)),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(f.category, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(f.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, height: 1.3)),
+                const SizedBox(height: 4),
+                Text(f.companyName, style: const TextStyle(fontSize: 12, color: Colors.white54)),
+                const SizedBox(height: 14),
+
+                // Hero Liquid Glass Chart Card
+                GlassCard(
+                  glow: true,
+                  radius: 26,
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -172,20 +159,21 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Güncel Birim Fiyat', style: TextStyle(fontSize: 11, color: Colors.white54)),
+                              const Text('Güncel Birim Fiyat', style: TextStyle(fontSize: 11, color: Colors.white60)),
                               const SizedBox(height: 3),
                               Text(
                                 f.unitPrice != null ? '₺${f.unitPrice!.toStringAsFixed(6)}' : '—',
-                                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+                                style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
                               ),
                             ],
                           ),
                           if (periodRet != null)
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                               decoration: BoxDecoration(
-                                color: lineColor.withOpacity(0.16),
-                                borderRadius: BorderRadius.circular(10),
+                                color: lineColor.withOpacity(0.18),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: lineColor.withOpacity(0.45)),
                               ),
                               child: Text(
                                 _fmtPct(periodRet),
@@ -200,15 +188,15 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                           height: 170,
                           child: Center(
                             child: Text(
-                              'Bu zaman aralığı için yeterli geçmiş veri yok.\nGitHub Actions → Backfill üzerinden 370 (1Y) veya 1830 (5Y) gün çalıştırabilirsiniz.',
+                              'Bu zaman aralığı için yeterli geçmiş veri yok.',
                               textAlign: TextAlign.center,
-                              style: TextStyle(color: Colors.white54, fontSize: 12, height: 1.5),
+                              style: TextStyle(color: Colors.white54, fontSize: 12),
                             ),
                           ),
                         )
                       else ...[
                         SizedBox(
-                          height: 200,
+                          height: 205,
                           child: LineChart(
                             duration: const Duration(milliseconds: 120),
                             LineChartData(
@@ -229,11 +217,11 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                                 getTouchedSpotIndicator: (barData, spotIndexes) {
                                   return spotIndexes.map((idx) {
                                     return TouchedSpotIndicatorData(
-                                      FlLine(color: lineColor.withOpacity(0.5), strokeWidth: 1.2, dashArray: [4, 4]),
+                                      FlLine(color: lineColor.withOpacity(0.55), strokeWidth: 1.2, dashArray: [4, 4]),
                                       FlDotData(
                                         show: true,
                                         getDotPainter: (spot, pct, bar, index) => FlDotCirclePainter(
-                                          radius: 4.5,
+                                          radius: 5,
                                           color: lineColor,
                                           strokeWidth: 2,
                                           strokeColor: Colors.white,
@@ -243,8 +231,8 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                                   }).toList();
                                 },
                                 touchTooltipData: LineTouchTooltipData(
-                                  getTooltipColor: (_) => const Color(0xFF1E293B),
-                                  tooltipRoundedRadius: 10,
+                                  getTooltipColor: (_) => const Color(0xE6101B1F),
+                                  tooltipRoundedRadius: 12,
                                   getTooltipItems: (spots) => spots.map((s) {
                                     final idx = s.x.round().clamp(0, pts.length - 1);
                                     final pt = pts[idx];
@@ -260,7 +248,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                                   isCurved: true,
                                   curveSmoothness: 0.25,
                                   color: lineColor,
-                                  barWidth: 2.5,
+                                  barWidth: 2.6,
                                   isStrokeCapRound: true,
                                   dotData: const FlDotData(show: false),
                                   belowBarData: BarAreaData(
@@ -268,7 +256,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                                     gradient: LinearGradient(
                                       begin: Alignment.topCenter,
                                       end: Alignment.bottomCenter,
-                                      colors: [lineColor.withOpacity(0.28), lineColor.withOpacity(0.0)],
+                                      colors: [lineColor.withOpacity(0.32), lineColor.withOpacity(0.0)],
                                     ),
                                   ),
                                   spots: [
@@ -289,7 +277,6 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                         ),
                       ],
                       const SizedBox(height: 14),
-                      // Timeframe pills (instant local switch)
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -304,26 +291,24 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
+                const SizedBox(height: 12),
 
-              // Return pills (30G / 90G / 1Y / 5Y)
-              Row(
-                children: [
-                  _retBox('30G', f.ret30dPct),
-                  const SizedBox(width: 6),
-                  _retBox('90G', f.ret90dPct),
-                  const SizedBox(width: 6),
-                  _retBox('1Y', f.ret365dPct),
-                  const SizedBox(width: 6),
-                  _retBox('5Y', f.ret5yPct),
-                ],
-              ),
-              const SizedBox(height: 12),
+                // Bento return tiles
+                Row(
+                  children: [
+                    _retBox('30G', f.ret30dPct),
+                    const SizedBox(width: 6),
+                    _retBox('90G', f.ret90dPct),
+                    const SizedBox(width: 6),
+                    _retBox('1Y', f.ret365dPct),
+                    const SizedBox(width: 6),
+                    _retBox('5Y', f.ret5yPct),
+                  ],
+                ),
+                const SizedBox(height: 12),
 
-              // Visual Risk Bar (1-7)
-              Card(
-                child: Padding(
+                // Risk Bar inside Glass Card
+                GlassCard(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -352,7 +337,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                               height: 9,
                               margin: EdgeInsets.only(right: i < 6 ? 4 : 0),
                               decoration: BoxDecoration(
-                                color: active ? _riskColor(level) : const Color(0xFF1E293B),
+                                color: active ? _riskColor(level) : Colors.white12,
                                 borderRadius: BorderRadius.circular(5),
                               ),
                             ),
@@ -371,16 +356,14 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
+                const SizedBox(height: 12),
 
-              // Fund details
-              Card(
-                child: Padding(
+                // Details Glass Card (dot-formatted investor count)
+                GlassCard(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     children: [
-                      _infoRow('Yatırımcı Sayısı', _fmtInt(f.investorCount)),
+                      _infoRow('Yatırımcı Sayısı', fmtDotInt(f.investorCount)),
                       _infoRow('Fon Büyüklüğü', _fmtMoney(f.totalValue)),
                       _infoRow('Satış / Alış Valörü', 'T+${f.sellValorDays} / T+${f.buyValorDays}'),
                       _infoRow(
@@ -390,10 +373,10 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                     ],
                   ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -402,16 +385,12 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
     final c = val == null
         ? Colors.white54
         : val >= 0
-            ? const Color(0xFF34D399)
-            : const Color(0xFFF43F5E);
+            ? BefasimColors.mint
+            : BefasimColors.coral;
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        decoration: BoxDecoration(
-          color: const Color(0xFF111C33),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0x1FFFFFFF)),
-        ),
+      child: GlassCard(
+        radius: 16,
+        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
         child: Column(
           children: [
             Text(label, style: const TextStyle(fontSize: 11, color: Colors.white54)),
@@ -431,15 +410,18 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
         duration: const Duration(milliseconds: 140),
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         decoration: BoxDecoration(
-          color: active ? const Color(0xFF10B981) : const Color(0xFF0F172A),
-          borderRadius: BorderRadius.circular(10),
+          color: active ? BefasimColors.emerald.withOpacity(0.28) : Colors.white.withOpacity(0.06),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: active ? BefasimColors.mint.withOpacity(0.7) : Colors.transparent,
+          ),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
-            color: active ? const Color(0xFF022C22) : Colors.white60,
+            color: active ? BefasimColors.mint : Colors.white60,
           ),
         ),
       ),
@@ -453,7 +435,7 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: const TextStyle(fontSize: 13, color: Colors.white60)),
-          Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
         ],
       ),
     );
