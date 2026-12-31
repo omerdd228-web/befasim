@@ -12,6 +12,7 @@ class Fund {
   final double? ret30dPct;
   final double? ret90dPct;
   final double? ret365dPct;
+  final double? ret3yPct;
   final double? ret5yPct;
   final double? categoryRankPct;
   final double? befasimScore;
@@ -32,6 +33,7 @@ class Fund {
     this.ret30dPct,
     this.ret90dPct,
     this.ret365dPct,
+    this.ret3yPct,
     this.ret5yPct,
     this.categoryRankPct,
     this.befasimScore,
@@ -53,6 +55,7 @@ class Fund {
         ret30dPct: (j['ret_30d_pct'] as num?)?.toDouble(),
         ret90dPct: (j['ret_90d_pct'] as num?)?.toDouble(),
         ret365dPct: (j['ret_365d_pct'] as num?)?.toDouble(),
+        ret3yPct: (j['ret_3y_pct'] as num?)?.toDouble(),
         ret5yPct: (j['ret_5y_pct'] as num?)?.toDouble(),
         categoryRankPct: (j['category_rank_pct'] as num?)?.toDouble(),
         befasimScore: (j['befasim_score'] as num?)?.toDouble(),

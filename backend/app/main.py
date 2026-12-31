@@ -271,6 +271,38 @@ def _attach_batch_scores(cur, funds: list[dict]) -> dict[str, dict]:
         if "category_score" not in f:
             f["category_score"] = None
 
+    # 3Y (1095 gün) ve 5Y (1800 gün) getirileri tek toplu SQL ile ekle (önbellekte 15 dk saklanır)
+    cur.execute(
+        """
+        SELECT DISTINCT ON (fund_code) fund_code, unit_price
+        FROM fund_prices
+        WHERE fund_code = ANY(%s)
+          AND price_date <= CURRENT_DATE - INTERVAL '1080 days'
+        ORDER BY fund_code ASC, price_date DESC
+        """,
+        (codes,),
+    )
+    p3y_map = {r["fund_code"]: float(r["unit_price"]) for r in cur.fetchall() if r["unit_price"]}
+
+    cur.execute(
+        """
+        SELECT DISTINCT ON (fund_code) fund_code, unit_price
+        FROM fund_prices
+        WHERE fund_code = ANY(%s)
+          AND price_date <= CURRENT_DATE - INTERVAL '1800 days'
+        ORDER BY fund_code ASC, price_date DESC
+        """,
+        (codes,),
+    )
+    p5y_map = {r["fund_code"]: float(r["unit_price"]) for r in cur.fetchall() if r["unit_price"]}
+
+    for f in funds:
+        up = float(f["unit_price"]) if f.get("unit_price") else None
+        p3 = p3y_map.get(f["code"])
+        p5 = p5y_map.get(f["code"])
+        f["ret_3y_pct"] = round(((up - p3) / p3) * 100.0, 2) if (up and p3 and p3 > 0) else None
+        f["ret_5y_pct"] = round(((up - p5) / p5) * 100.0, 2) if (up and p5 and p5 > 0) else None
+
     return details
 
 

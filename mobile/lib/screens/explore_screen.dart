@@ -115,10 +115,24 @@ class _ExploreScreenState extends State<ExploreScreen> {
         if (cmp != 0) return cmp;
         return (b.befasimScore ?? -1.0).compareTo(a.befasimScore ?? -1.0);
       });
-    } else {
+    } else if (_sortMode == 'ret_30d') {
+      filtered.sort((a, b) => (b.ret30dPct ?? -9999.0).compareTo(a.ret30dPct ?? -9999.0));
+    } else if (_sortMode == 'ret_90d') {
+      filtered.sort((a, b) => (b.ret90dPct ?? -9999.0).compareTo(a.ret90dPct ?? -9999.0));
+    } else if (_sortMode == 'ret_3y') {
+      filtered.sort((a, b) => (b.ret3yPct ?? -9999.0).compareTo(a.ret3yPct ?? -9999.0));
+    } else if (_sortMode == 'ret_5y') {
+      filtered.sort((a, b) => (b.ret5yPct ?? -9999.0).compareTo(a.ret5yPct ?? -9999.0));
+    } else if (_sortMode == 'low_risk') {
       filtered.sort((a, b) {
-        return (b.ret365dPct ?? -9999.0).compareTo(a.ret365dPct ?? -9999.0);
+        final ra = a.riskValue > 0 ? a.riskValue : 99;
+        final rb = b.riskValue > 0 ? b.riskValue : 99;
+        final cmp = ra.compareTo(rb);
+        if (cmp != 0) return cmp;
+        return (b.befasimScore ?? -1.0).compareTo(a.befasimScore ?? -1.0);
       });
+    } else {
+      filtered.sort((a, b) => (b.ret365dPct ?? -9999.0).compareTo(a.ret365dPct ?? -9999.0));
     }
 
     setState(() {
@@ -239,7 +253,17 @@ class _ExploreScreenState extends State<ExploreScreen> {
               const SizedBox(width: 8),
               _sortChip('category_score', 'Kategori Liderleri', Icons.emoji_events_rounded),
               const SizedBox(width: 8),
-              _sortChip('ret_365d', '1Y Getiri', Icons.trending_up_rounded),
+              _sortChip('ret_30d', '30G', Icons.bolt_rounded),
+              const SizedBox(width: 8),
+              _sortChip('ret_90d', '90G', Icons.show_chart_rounded),
+              const SizedBox(width: 8),
+              _sortChip('ret_365d', '1Y', Icons.trending_up_rounded),
+              const SizedBox(width: 8),
+              _sortChip('ret_3y', '3Y', Icons.timeline_rounded),
+              const SizedBox(width: 8),
+              _sortChip('ret_5y', '5Y', Icons.auto_graph_rounded),
+              const SizedBox(width: 8),
+              _sortChip('low_risk', 'Düşük Risk', Icons.shield_outlined),
               const SizedBox(width: 10),
               Center(
                 child: Text(
@@ -297,7 +321,24 @@ class _ExploreScreenState extends State<ExploreScreen> {
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, i) {
         final f = _visibleFunds[i];
-        final ret = f.ret365dPct;
+        final double? ret = _sortMode == 'ret_30d'
+            ? f.ret30dPct
+            : _sortMode == 'ret_90d'
+                ? f.ret90dPct
+                : _sortMode == 'ret_3y'
+                    ? f.ret3yPct
+                    : _sortMode == 'ret_5y'
+                        ? f.ret5yPct
+                        : f.ret365dPct;
+        final String retLabel = _sortMode == 'ret_30d'
+            ? '30G Getiri'
+            : _sortMode == 'ret_90d'
+                ? '90G Getiri'
+                : _sortMode == 'ret_3y'
+                    ? '3Y Getiri'
+                    : _sortMode == 'ret_5y'
+                        ? '5Y Getiri'
+                        : '1Y Getiri';
         final retColor = ret == null
             ? Colors.white54
             : ret >= 0
@@ -392,7 +433,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                     ret != null ? '${ret >= 0 ? '+' : ''}%${ret.toStringAsFixed(1)}' : '—',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: retColor),
                   ),
-                  const Text('1Y Getiri', style: TextStyle(fontSize: 10, color: Colors.white38)),
+                  Text(retLabel, style: const TextStyle(fontSize: 10, color: Colors.white38)),
                   const SizedBox(height: 4),
                   GestureDetector(
                     onTap: () async {
