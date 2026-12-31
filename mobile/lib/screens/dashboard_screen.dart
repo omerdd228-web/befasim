@@ -1,7 +1,11 @@
+import 'dart:math' as math;
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
 import '../widgets/glass_ui.dart';
+import 'fund_detail_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   final ApiClient api;
@@ -14,56 +18,372 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  final _balanceCtrl = TextEditingController();
-  final _principalCtrl = TextEditingController();
-  final _stateCtrl = TextEditingController();
-  double _years = 0;
+  // Kullanıcı verileri telefonda kalıcı saklanır (sahte/demo veri yok)
+  double _ownBalance = 0;
+  double _ownPrincipal = 0;
+  double _stateContrib = 0;
+  double _monthlyPayment = 0;
+  int _paymentDay = 15;
+  bool _autoPay = true;
+  int _yearsInSystem = 0;
+  int _currentAge = 30;
   bool _age56 = false;
-  ExitCalcResult? _result;
-  String? _error;
-  bool _loading = false;
+  double _expectedAnnualReturnPct = 28;
 
-  Future<void> _calculate() async {
+  // Fon dağılım oranları (%)
+  double _pctHisse = 50;
+  double _pctAltin = 30;
+  double _pctTahvil = 20;
+
+  ExitCalcResult? _exitResult;
+  late Future<List<Fund>> _topFundsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _topFundsFuture = widget.api.fetchFunds();
+    _loadSaved();
+  }
+
+  Future<void> _loadSaved() async {
+    final sp = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
-      _error = null;
-      _loading = true;
+      _ownBalance = sp.getDouble('ownBalance') ?? 0;
+      _ownPrincipal = sp.getDouble('ownPrincipal') ?? 0;
+      _stateContrib = sp.getDouble('stateContrib') ?? 0;
+      _monthlyPayment = sp.getDouble('monthlyPayment') ?? 0;
+      _paymentDay = sp.getInt('paymentDay') ?? 15;
+      _autoPay = sp.getBool('autoPay') ?? true;
+      _yearsInSystem = sp.getInt('yearsInSystem') ?? 0;
+      _currentAge = sp.getInt('currentAge') ?? 30;
+      _age56 = sp.getBool('age56') ?? false;
+      _expectedAnnualReturnPct = sp.getDouble('expectedReturn') ?? 28;
+      _pctHisse = sp.getDouble('pctHisse') ?? 50;
+      _pctAltin = sp.getDouble('pctAltin') ?? 30;
+      _pctTahvil = sp.getDouble('pctTahvil') ?? 20;
     });
+    _refreshExitCalc();
+  }
+
+  Future<void> _saveAll() async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setDouble('ownBalance', _ownBalance);
+    await sp.setDouble('ownPrincipal', _ownPrincipal);
+    await sp.setDouble('stateContrib', _stateContrib);
+    await sp.setDouble('monthlyPayment', _monthlyPayment);
+    await sp.setInt('paymentDay', _paymentDay);
+    await sp.setBool('autoPay', _autoPay);
+    await sp.setInt('yearsInSystem', _yearsInSystem);
+    await sp.setInt('currentAge', _currentAge);
+    await sp.setBool('age56', _age56);
+    await sp.setDouble('expectedReturn', _expectedAnnualReturnPct);
+    await sp.setDouble('pctHisse', _pctHisse);
+    await sp.setDouble('pctAltin', _pctAltin);
+    await sp.setDouble('pctTahvil', _pctTahvil);
+  }
+
+  Future<void> _refreshExitCalc() async {
+    if (_ownBalance <= 0 && _stateContrib <= 0) {
+      setState(() => _exitResult = null);
+      return;
+    }
     try {
       final res = await widget.api.calcExit(
-        ownBalance: double.tryParse(_balanceCtrl.text.replaceAll(',', '.')) ?? 0,
-        ownPrincipal: double.tryParse(_principalCtrl.text.replaceAll(',', '.')) ?? 0,
-        stateContrib: double.tryParse(_stateCtrl.text.replaceAll(',', '.')) ?? 0,
-        years: _years.round(),
+        ownBalance: _ownBalance,
+        ownPrincipal: _ownPrincipal,
+        stateContrib: _stateContrib,
+        years: _yearsInSystem,
         age56: _age56,
       );
-      setState(() => _result = res);
-    } catch (e) {
-      setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() => _exitResult = res);
+    } catch (_) {
+      // Bağlantı yoksa yerel 2026 mevzuat oranlarıyla anlık hesapla
+      double vest = 0;
+      double stopaj = 0.15;
+      if (_yearsInSystem >= 10 && _age56) {
+        vest = 1.0;
+        stopaj = 0.05;
+      } else if (_yearsInSystem >= 10) {
+        vest = 0.60;
+        stopaj = 0.10;
+      } else if (_yearsInSystem >= 6) {
+        vest = 0.35;
+      } else if (_yearsInSystem >= 3) {
+        vest = 0.15;
+      }
+      final vestedState = _stateContrib * vest;
+      final gain = math.max(0.0, _ownBalance - _ownPrincipal);
+      final tax = gain * stopaj;
+      if (mounted) {
+        setState(() {
+          _exitResult = ExitCalcResult(
+            vestRatePct: (vest * 100).round(),
+            stopajRatePct: (stopaj * 100).round(),
+            vestedStateContribTry: vestedState,
+            stopajTaxTry: tax,
+            netPayoutTry: _ownBalance + vestedState - tax,
+          );
+        });
+      }
     }
   }
 
-  @override
-  void dispose() {
-    _balanceCtrl.dispose();
-    _principalCtrl.dispose();
-    _stateCtrl.dispose();
-    super.dispose();
+  double _calcVestRateLocal() {
+    if (_yearsInSystem >= 10 && _age56) return 1.0;
+    if (_yearsInSystem >= 10) return 0.60;
+    if (_yearsInSystem >= 6) return 0.35;
+    if (_yearsInSystem >= 3) return 0.15;
+    return 0.0;
+  }
+
+  double _calcProjectionAt56() {
+    final yearsLeft = math.max(0, 56 - _currentAge);
+    final totalNow = _ownBalance + _stateContrib;
+    if (yearsLeft == 0) return totalNow;
+    final r = _expectedAnnualReturnPct / 100.0;
+    final monthlyR = r / 12.0;
+    final n = yearsLeft * 12;
+    // Aylık katkı + 2026 %20 devlet katkısı ile bileşik büyüme
+    final effectiveMonthly = _monthlyPayment * 1.20;
+    if (monthlyR <= 0) return totalNow + effectiveMonthly * n;
+    final compoundFactor = math.pow(1 + monthlyR, n).toDouble();
+    return totalNow * compoundFactor + effectiveMonthly * ((compoundFactor - 1) / monthlyR);
+  }
+
+  List<double> _projectionBars() {
+    final yearsLeft = math.max(1, 56 - _currentAge);
+    final totalNow = math.max(1000.0, _ownBalance + _stateContrib);
+    final r = _expectedAnnualReturnPct / 100.0;
+    final effMonthly = _monthlyPayment * 1.20;
+    return List.generate(5, (i) {
+      final y = (yearsLeft * (i + 1)) / 5.0;
+      final m = y * 12.0;
+      final mr = r / 12.0;
+      if (mr <= 0) return totalNow + effMonthly * m;
+      final f = math.pow(1 + mr, m).toDouble();
+      return totalNow * f + effMonthly * ((f - 1) / mr);
+    });
   }
 
   String _fmtTL(double v) => '₺${fmtDotInt(v.round())}';
 
+  String _fmtCompactTL(double v) {
+    if (v >= 1e6) return '₺${(v / 1e6).toStringAsFixed(1)}M';
+    if (v >= 1e3) return '₺${(v / 1e3).toStringAsFixed(0)}B';
+    return _fmtTL(v);
+  }
+
+  void _openContributionSheet() {
+    final addCtrl = TextEditingController(text: _monthlyPayment > 0 ? _monthlyPayment.toStringAsFixed(0) : '');
+    final balCtrl = TextEditingController(text: _ownBalance > 0 ? _ownBalance.toStringAsFixed(0) : '');
+    final prinCtrl = TextEditingController(text: _ownPrincipal > 0 ? _ownPrincipal.toStringAsFixed(0) : '');
+    final stateCtrl = TextEditingController(text: _stateContrib > 0 ? _stateContrib.toStringAsFixed(0) : '');
+    int tempYears = _yearsInSystem;
+    bool temp56 = _age56;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0E1A1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Katkı Payı & Sözleşme Bilgileri', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                const Text('Bilgilerin sadece telefonunda saklanır.', style: TextStyle(fontSize: 12, color: Colors.white54)),
+                const SizedBox(height: 14),
+                TextField(controller: balCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Mevcut Kendi Birikimin (TL)')),
+                const SizedBox(height: 10),
+                TextField(controller: prinCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Yatırılan Ana Para (TL)')),
+                const SizedBox(height: 10),
+                TextField(controller: stateCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Devlet Katkısı Bakiyesi (TL)')),
+                const SizedBox(height: 10),
+                TextField(controller: addCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Aylık Katkı Payı (TL)')),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Sistemde Geçen Süre', style: TextStyle(fontSize: 13, color: Colors.white70)),
+                    Text('$tempYears Yıl', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: BefasimColors.mint)),
+                  ],
+                ),
+                Slider(
+                  value: tempYears.toDouble(),
+                  min: 0,
+                  max: 25,
+                  divisions: 25,
+                  activeColor: BefasimColors.mint,
+                  onChanged: (v) => setModalState(() => tempYears = v.round()),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeColor: BefasimColors.mint,
+                  title: const Text('56 yaşını doldurdum', style: TextStyle(fontSize: 13)),
+                  value: temp56,
+                  onChanged: (v) => setModalState(() => temp56 = v),
+                ),
+                const SizedBox(height: 10),
+                ElevatedButton(
+                  onPressed: () async {
+                    setState(() {
+                      _ownBalance = double.tryParse(balCtrl.text.replaceAll(',', '.')) ?? _ownBalance;
+                      _ownPrincipal = double.tryParse(prinCtrl.text.replaceAll(',', '.')) ?? _ownPrincipal;
+                      _stateContrib = double.tryParse(stateCtrl.text.replaceAll(',', '.')) ?? _stateContrib;
+                      _monthlyPayment = double.tryParse(addCtrl.text.replaceAll(',', '.')) ?? _monthlyPayment;
+                      _yearsInSystem = tempYears;
+                      _age56 = temp56;
+                    });
+                    await _saveAll();
+                    await _refreshExitCalc();
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                  child: const Text('Kaydet ve Hesapla'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openAllocationSheet() {
+    double h = _pctHisse;
+    double a = _pctAltin;
+    double t = _pctTahvil;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF0E1A1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final total = (h + a + t).round();
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Fon Dağılımını Düzenle', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    Text('Toplam: %$total', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: total == 100 ? BefasimColors.mint : BefasimColors.amber)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _allocSlider('Hisse', h, BefasimColors.mint, (v) => setModalState(() => h = v)),
+                _allocSlider('Altın', a, BefasimColors.amber, (v) => setModalState(() => a = v)),
+                _allocSlider('Tahvil / Likit', t, BefasimColors.teal, (v) => setModalState(() => t = v)),
+                const SizedBox(height: 10),
+                ElevatedButton(
+                  onPressed: () async {
+                    final sum = h + a + t;
+                    if (sum <= 0) return;
+                    setState(() {
+                      _pctHisse = (h / sum) * 100;
+                      _pctAltin = (a / sum) * 100;
+                      _pctTahvil = (t / sum) * 100;
+                    });
+                    await _saveAll();
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                  child: const Text('Kaydet'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _allocSlider(String label, double val, Color color, ValueChanged<double> onChanged) {
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: const TextStyle(fontSize: 13, color: Colors.white70)),
+            Text('%${val.round()}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: color)),
+          ],
+        ),
+        Slider(value: val, min: 0, max: 100, divisions: 20, activeColor: color, onChanged: onChanged),
+      ],
+    );
+  }
+
+  void _openProjectionSheet() {
+    final ageCtrl = TextEditingController(text: '$_currentAge');
+    final dayCtrl = TextEditingController(text: '$_paymentDay');
+    double ret = _expectedAnnualReturnPct;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0E1A1E),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Emeklilik Projeksiyonu Ayarları', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 14),
+              TextField(controller: ageCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Mevcut Yaşınız')),
+              const SizedBox(height: 10),
+              TextField(controller: dayCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Aylık Ödeme Günü (1-28)')),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Tahmini Yıllık Getiri', style: TextStyle(fontSize: 13, color: Colors.white70)),
+                  Text('%${ret.round()}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: BefasimColors.mint)),
+                ],
+              ),
+              Slider(value: ret, min: 5, max: 60, divisions: 55, activeColor: BefasimColors.mint, onChanged: (v) => setModalState(() => ret = v)),
+              const SizedBox(height: 8),
+              ElevatedButton(
+                onPressed: () async {
+                  setState(() {
+                    _currentAge = (int.tryParse(ageCtrl.text) ?? _currentAge).clamp(18, 56);
+                    _paymentDay = (int.tryParse(dayCtrl.text) ?? _paymentDay).clamp(1, 28);
+                    _expectedAnnualReturnPct = ret;
+                  });
+                  await _saveAll();
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: const Text('Kaydet'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final own = double.tryParse(_balanceCtrl.text.replaceAll(',', '.')) ?? 0;
-    final stateB = double.tryParse(_stateCtrl.text.replaceAll(',', '.')) ?? 0;
-    final displayTotal = _result != null ? _result!.netPayoutTry : (own + stateB);
+    final totalBalance = _ownBalance + _stateContrib;
+    final vestRate = _exitResult != null ? _exitResult!.vestRatePct / 100.0 : _calcVestRateLocal();
+    final vestedPct = (vestRate * 100).round();
+    final targetYear = DateTime.now().year + math.max(0, 56 - _currentAge);
+    final projTotal = _calcProjectionAt56();
+    final bars = _projectionBars();
+    final maxBar = bars.reduce(math.max);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 108),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
       children: [
-        // Hero Glass Card (exact #5 vibe)
+        // 1. HERO GLASS CARD (#5 exact position)
         GlassCard(
           glow: true,
           radius: 26,
@@ -79,39 +399,108 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: Colors.white70),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                     decoration: BoxDecoration(
                       color: BefasimColors.emerald.withOpacity(0.18),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: BefasimColors.mint.withOpacity(0.35)),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: BefasimColors.mint.withOpacity(0.38)),
                     ),
-                    child: const Text(
-                      '+%20 Katkı',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: BefasimColors.mint),
+                    child: const Text('+%20 Katkı', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: BefasimColors.mint)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    flex: 6,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _fmtTL(totalBalance),
+                          style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.6),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _exitResult != null
+                              ? 'Net Çıkış: ${_fmtTL(_exitResult!.netPayoutTry)}'
+                              : 'Bilgilerini girmek için + Katkı Payı Ekle',
+                          style: const TextStyle(fontSize: 12, color: BefasimColors.mint, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // Sağ üst mini yükselen eğri (#5 exact visual)
+                  Expanded(
+                    flex: 4,
+                    child: SizedBox(
+                      height: 56,
+                      child: LineChart(
+                        LineChartData(
+                          gridData: const FlGridData(show: false),
+                          titlesData: const FlTitlesData(show: false),
+                          borderData: FlBorderData(show: false),
+                          lineTouchData: const LineTouchData(enabled: false),
+                          lineBarsData: [
+                            LineChartBarData(
+                              isCurved: true,
+                              color: BefasimColors.mint,
+                              barWidth: 2.5,
+                              dotData: FlDotData(
+                                show: true,
+                                checkToShowDot: (spot, _) => spot.x == 4,
+                                getDotPainter: (_, __, ___, ____) => FlDotCirclePainter(
+                                  radius: 4,
+                                  color: BefasimColors.mint,
+                                  strokeWidth: 2,
+                                  strokeColor: Colors.white,
+                                ),
+                              ),
+                              belowBarData: BarAreaData(
+                                show: true,
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [BefasimColors.mint.withOpacity(0.32), BefasimColors.mint.withOpacity(0.0)],
+                                ),
+                              ),
+                              spots: [
+                                for (var i = 0; i < bars.length; i++) FlSpot(i.toDouble(), bars[i]),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              Text(
-                _fmtTL(displayTotal),
-                style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -0.6, color: Colors.white),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                _result != null
-                    ? 'Stopaj (%${_result!.stopajRatePct}) ve hak ediş (%${_result!.vestRatePct}) sonrası net tutar'
-                    : 'Aşağıdan sözleşme tutarlarını girip net çıkışını hesapla',
-                style: const TextStyle(fontSize: 12, color: Colors.white60),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Text('Devlet Katkısı: ${_fmtTL(_stateContrib)} dahil', style: const TextStyle(fontSize: 12, color: Colors.white60)),
+                  const SizedBox(width: 8),
+                  if (_exitResult != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: BefasimColors.amber.withOpacity(0.16),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text('Stopaj %${_exitResult!.stopajRatePct}', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: BefasimColors.amber)),
+                    ),
+                ],
               ),
               const SizedBox(height: 16),
               Row(
                 children: [
                   GlassPillButton(
-                    label: _loading ? 'Hesaplanıyor...' : 'Hesapla',
-                    icon: Icons.calculate_rounded,
+                    label: 'Katkı Payı Ekle',
+                    icon: Icons.add_rounded,
                     primary: true,
-                    onPressed: _calculate,
+                    onPressed: _openContributionSheet,
                   ),
                   const SizedBox(width: 10),
                   GlassPillButton(
@@ -126,35 +515,49 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         const SizedBox(height: 12),
 
-        // 2x2 Bento Grid
+        // 2. ROW 1 BENTO: Fon Dağılımı (Donut) + Devlet Katkısı
         Row(
           children: [
             Expanded(
               child: GlassCard(
                 padding: const EdgeInsets.all(14),
+                onTap: _openAllocationSheet,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Devlet Katkısı', style: TextStyle(fontSize: 11, color: Colors.white60)),
-                    const SizedBox(height: 6),
-                    Text(
-                      _result != null ? _fmtTL(_result!.vestedStateContribTry) : _fmtTL(stateB),
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: _result != null ? _result!.vestRatePct / 100.0 : 0,
-                        minHeight: 6,
-                        backgroundColor: Colors.white12,
-                        valueColor: const AlwaysStoppedAnimation<Color>(BefasimColors.mint),
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      _result != null ? 'Hak Ediş: %${_result!.vestRatePct}' : 'Hak Ediş: —',
-                      style: const TextStyle(fontSize: 11, color: BefasimColors.mint, fontWeight: FontWeight.w600),
+                    const Text('Fon Dağılımı', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 62,
+                          height: 62,
+                          child: PieChart(
+                            PieChartData(
+                              sectionsSpace: 2,
+                              centerSpaceRadius: 19,
+                              sections: [
+                                PieChartSectionData(value: _pctHisse, color: BefasimColors.mint, radius: 10, showTitle: false),
+                                PieChartSectionData(value: _pctAltin, color: BefasimColors.amber, radius: 10, showTitle: false),
+                                PieChartSectionData(value: _pctTahvil, color: BefasimColors.teal, radius: 10, showTitle: false),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _legendDot(BefasimColors.mint, 'Hisse: %${_pctHisse.round()}'),
+                              const SizedBox(height: 4),
+                              _legendDot(BefasimColors.amber, 'Altın: %${_pctAltin.round()}'),
+                              const SizedBox(height: 4),
+                              _legendDot(BefasimColors.teal, 'Diğer: %${_pctTahvil.round()}'),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -164,24 +567,125 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Expanded(
               child: GlassCard(
                 padding: const EdgeInsets.all(14),
+                onTap: _openContributionSheet,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Stopaj Kesintisi', style: TextStyle(fontSize: 11, color: Colors.white60)),
-                    const SizedBox(height: 6),
-                    Text(
-                      _result != null ? '-${_fmtTL(_result!.stopajTaxTry)}' : '—',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: BefasimColors.amber),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Devlet Katkısı', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: BefasimColors.emerald.withOpacity(0.18),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text('+%20', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: BefasimColors.mint)),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 11),
+                    const SizedBox(height: 12),
+                    Text(_fmtTL(_exitResult?.vestedStateContribTry ?? _stateContrib), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: vestRate,
+                        minHeight: 7,
+                        backgroundColor: Colors.white12,
+                        valueColor: const AlwaysStoppedAnimation<Color>(BefasimColors.mint),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text('Hak Ediş: %$vestedPct', style: const TextStyle(fontSize: 11, color: Colors.white60)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
+        // 3. ROW 2 BENTO: Aylık Ödeme + Emeklilik Projeksiyonu
+        Row(
+          children: [
+            Expanded(
+              child: GlassCard(
+                padding: const EdgeInsets.all(14),
+                onTap: _openProjectionSheet,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Aylık Ödeme', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                        SizedBox(
+                          height: 24,
+                          child: Switch(
+                            value: _autoPay,
+                            activeColor: BefasimColors.mint,
+                            onChanged: (v) async {
+                              setState(() => _autoPay = v);
+                              await _saveAll();
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(_fmtTL(_monthlyPayment), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 4),
                     Text(
-                      _result != null ? 'Oran: %${_result!.stopajRatePct}' : 'Süreye göre %5–%15',
+                      'Her ayın $_paymentDay. günü · ${_autoPay ? 'Otomatik' : 'Manuel'}',
                       style: const TextStyle(fontSize: 11, color: Colors.white54),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      _age56 ? '56 yaş tamamlandı' : '${_years.round()} yıl sistemde',
-                      style: const TextStyle(fontSize: 11, color: Colors.white38),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GlassCard(
+                padding: const EdgeInsets.all(14),
+                onTap: _openProjectionSheet,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Emeklilik Projeksiyonu', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(_fmtCompactTL(projTotal), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
+                              const Text('Tahmini', style: TextStyle(fontSize: 10, color: Colors.white54)),
+                              const SizedBox(height: 2),
+                              Text('Yaş 56 · $targetYear', style: const TextStyle(fontSize: 10, color: BefasimColors.mint)),
+                            ],
+                          ),
+                        ),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: List.generate(bars.length, (i) {
+                            final h = (maxBar > 0 ? (bars[i] / maxBar) : 0.2) * 34 + 6;
+                            final barColor = i < 2 ? BefasimColors.teal : (i < 4 ? BefasimColors.mint : BefasimColors.amber);
+                            return Container(
+                              width: 6,
+                              height: h,
+                              margin: const EdgeInsets.only(left: 3),
+                              decoration: BoxDecoration(
+                                color: barColor,
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            );
+                          }),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -191,68 +695,98 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         const SizedBox(height: 12),
 
-        // Inputs inside sleek Glass Card
+        // 4. BOTTOM CARD: Öne Çıkan Gerçek BEFAS Fonları (#5 exact bottom card!)
         GlassCard(
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Sözleşme Bilgileri (2026 Mevzuatı)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _balanceCtrl,
-                keyboardType: TextInputType.number,
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(labelText: 'Mevcut Kendi Birikiminiz (TL)'),
-              ),
+              const Text('Öne Çıkan BEFAS Fonları', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),
-              TextField(
-                controller: _principalCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Yatırılan Ana Para (TL)'),
+              FutureBuilder<List<Fund>>(
+                future: _topFundsFuture,
+                builder: (context, snap) {
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Center(child: CircularProgressIndicator(color: BefasimColors.mint)),
+                    );
+                  }
+                  final items = (snap.data ?? []).take(3).toList();
+                  if (items.isEmpty) {
+                    return const Text('Canlı fon listesi yükleniyor veya henüz veri yok.', style: TextStyle(fontSize: 12, color: Colors.white54));
+                  }
+                  return Column(
+                    children: items.map((f) {
+                      final r = f.ret365dPct ?? f.ret30dPct;
+                      final col = (r ?? 0) >= 0 ? BefasimColors.mint : BefasimColors.coral;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => FundDetailScreen(api: widget.api, fundCode: f.code, initialName: f.name),
+                              ),
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.05),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: Colors.white.withOpacity(0.08)),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: BefasimColors.emerald.withOpacity(0.18),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Icon(Icons.trending_up_rounded, size: 18, color: BefasimColors.mint),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(f.code, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: BefasimColors.mint)),
+                                      Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  r != null ? '${r >= 0 ? '+' : ''}%${r.toStringAsFixed(1)}' : '—',
+                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: col),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _stateCtrl,
-                keyboardType: TextInputType.number,
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(labelText: 'Devlet Katkısı Bakiyesi (TL)'),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Sistemde Geçen Süre', style: TextStyle(fontSize: 13, color: Colors.white70)),
-                  Text('${_years.round()} Yıl', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: BefasimColors.mint)),
-                ],
-              ),
-              SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  activeTrackColor: BefasimColors.mint,
-                  thumbColor: BefasimColors.mint,
-                  inactiveTrackColor: Colors.white12,
-                ),
-                child: Slider(
-                  value: _years,
-                  min: 0,
-                  max: 25,
-                  divisions: 25,
-                  onChanged: (v) => setState(() => _years = v),
-                ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                activeColor: BefasimColors.mint,
-                title: const Text('56 yaşını doldurdum', style: TextStyle(fontSize: 13)),
-                value: _age56,
-                onChanged: (v) => setState(() => _age56 = v),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 6),
-                Text(_error!, style: const TextStyle(color: BefasimColors.coral, fontSize: 12)),
-              ],
             ],
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _legendDot(Color color, String label) {
+    return Row(
+      children: [
+        Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white70)),
         ),
       ],
     );
