@@ -30,12 +30,15 @@ class AiScreen extends StatefulWidget {
 class _AiScreenState extends State<AiScreen> {
   final _ctrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  static const _defaultDisclaimer =
+      'Yatırım tavsiyesi değildir · yalnızca gerçek BEFAS verilerine dayalı analizdir.';
+
   final List<_ChatMsg> _messages = [
     _ChatMsg(
       role: 'model',
       text:
           'Merhaba! Ben Befasım AI. Gerçek BEFAS verilerin ve 12 metrikli Befasım Puanı üzerinden fonları karşılaştırabilir, risk-getiri dengesini senin için özetleyebilirim.\n\nAşağıdaki hazır sorulardan birine dokunabilir veya bir fon kodu yazabilirsin.',
-      disclaimer: 'Yatırım tavsiyesi değildir · yalnızca gerçek BEFAS verilerine dayalı analizdir.',
+      disclaimer: _defaultDisclaimer,
     ),
   ];
   bool _loading = false;
@@ -52,7 +55,7 @@ class _AiScreenState extends State<AiScreen> {
       if (!_scrollCtrl.hasClients) return;
       _scrollCtrl.animateTo(
         _scrollCtrl.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 260),
+        duration: const Duration(milliseconds: 240),
         curve: Curves.easeOut,
       );
     });
@@ -65,7 +68,6 @@ class _AiScreenState extends State<AiScreen> {
 
     final historyPayload = _messages
         .where((m) => !m.isError)
-        .take(_messages.length)
         .map((m) => {'role': m.role, 'text': m.text})
         .toList();
 
@@ -87,7 +89,7 @@ class _AiScreenState extends State<AiScreen> {
             role: 'model',
             text: res.answer,
             referencedFunds: res.referencedFunds,
-            disclaimer: res.disclaimer,
+            disclaimer: res.disclaimer.isNotEmpty ? res.disclaimer : _defaultDisclaimer,
           ),
         );
       });
@@ -108,6 +110,92 @@ class _AiScreenState extends State<AiScreen> {
         _scrollToBottom();
       }
     }
+  }
+
+  /// Raw **kalın** işaretlerini temizleyip ferah paragraflar ve gerçek kalın yazılar oluşturur.
+  Widget _buildFormattedAiText(String raw, bool isError) {
+    final normalized = raw.replaceAll('\r\n', '\n').trim();
+    final lines = normalized.split('\n');
+    final baseColor = isError ? BefasimColors.coral : Colors.white.withOpacity(0.92);
+
+    final widgets = <Widget>[];
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i].trim();
+      if (line.isEmpty) {
+        if (widgets.isNotEmpty) {
+          widgets.add(const SizedBox(height: 8));
+        }
+        continue;
+      }
+
+      // Markdown başlık işaretlerini temizle (### vb.)
+      final cleaned = line.replaceFirst(RegExp(r'^#{1,4}\s*'), '');
+      final isBullet = cleaned.startsWith('* ') || cleaned.startsWith('- ');
+      final displayLine = isBullet ? cleaned.substring(2).trim() : cleaned;
+
+      final spans = _parseBoldSpans(displayLine, baseColor);
+
+      widgets.add(
+        Padding(
+          padding: EdgeInsets.only(bottom: isBullet ? 7 : 6),
+          child: isBullet
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6, right: 8),
+                      child: Container(
+                        width: 5,
+                        height: 5,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: BefasimColors.mint,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: RichText(
+                        text: TextSpan(
+                          style: TextStyle(fontSize: 13.2, height: 1.5, color: baseColor),
+                          children: spans,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : RichText(
+                  text: TextSpan(
+                    style: TextStyle(fontSize: 13.2, height: 1.5, color: baseColor),
+                    children: spans,
+                  ),
+                ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: widgets,
+    );
+  }
+
+  List<TextSpan> _parseBoldSpans(String text, Color baseColor) {
+    final parts = text.split('**');
+    final spans = <TextSpan>[];
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].isEmpty) continue;
+      final isBold = i % 2 == 1;
+      spans.add(
+        TextSpan(
+          text: parts[i],
+          style: TextStyle(
+            fontWeight: isBold ? FontWeight.w800 : FontWeight.w400,
+            color: isBold ? Colors.white : baseColor,
+          ),
+        ),
+      );
+    }
+    return spans;
   }
 
   @override
@@ -195,7 +283,7 @@ class _AiScreenState extends State<AiScreen> {
         Expanded(
           child: ListView.builder(
             controller: _scrollCtrl,
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             itemCount: _messages.length + (_loading ? 1 : 0),
             itemBuilder: (context, i) {
               if (_loading && i == _messages.length) {
@@ -230,8 +318,8 @@ class _AiScreenState extends State<AiScreen> {
               return Align(
                 alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
                 child: Container(
-                  constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.82),
-                  margin: const EdgeInsets.symmetric(vertical: 5),
+                  constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.86),
+                  margin: const EdgeInsets.symmetric(vertical: 6),
                   child: isUser
                       ? Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -257,20 +345,13 @@ class _AiScreenState extends State<AiScreen> {
                         )
                       : GlassCard(
                           radius: 18,
-                          padding: const EdgeInsets.all(13),
+                          padding: const EdgeInsets.all(14),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                msg.text,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.45,
-                                  color: msg.isError ? BefasimColors.coral : Colors.white.withOpacity(0.92),
-                                ),
-                              ),
+                              _buildFormattedAiText(msg.text, msg.isError),
                               if (msg.referencedFunds.isNotEmpty) ...[
-                                const SizedBox(height: 10),
+                                const SizedBox(height: 8),
                                 Wrap(
                                   spacing: 6,
                                   runSpacing: 6,
@@ -314,11 +395,37 @@ class _AiScreenState extends State<AiScreen> {
                                   }).toList(),
                                 ),
                               ],
-                              if (msg.disclaimer != null) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  msg.disclaimer!,
-                                  style: const TextStyle(fontSize: 10, color: Colors.white38, fontStyle: FontStyle.italic),
+                              if (!msg.isError) ...[
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(10),
+                                    color: BefasimColors.amber.withOpacity(0.10),
+                                    border: Border.all(color: BefasimColors.amber.withOpacity(0.32)),
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      const Icon(
+                                        Icons.info_outline_rounded,
+                                        size: 13,
+                                        color: BefasimColors.amber,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          msg.disclaimer ?? _defaultDisclaimer,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            height: 1.35,
+                                            fontWeight: FontWeight.w600,
+                                            color: BefasimColors.amber.withOpacity(0.95),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ],
                             ],
@@ -330,45 +437,65 @@ class _AiScreenState extends State<AiScreen> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 98),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 98),
+          child: Column(
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _ctrl,
-                  minLines: 1,
-                  maxLines: 3,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: _send,
-                  decoration: const InputDecoration(
-                    hintText: 'Bir fon veya strateji sor...',
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              GestureDetector(
-                onTap: () => _send(_ctrl.text),
-                child: Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    color: _loading
-                        ? Colors.white.withOpacity(0.08)
-                        : BefasimColors.emerald.withOpacity(0.28),
-                    border: Border.all(
-                      color: _loading
-                          ? Colors.white.withOpacity(0.16)
-                          : BefasimColors.mint.withOpacity(0.65),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.shield_outlined, size: 12, color: BefasimColors.amber.withOpacity(0.8)),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Yatırım tavsiyesi değildir · veri analizi amaçlıdır.',
+                    style: TextStyle(
+                      fontSize: 10.2,
+                      color: BefasimColors.amber.withOpacity(0.82),
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
-                  child: Icon(
-                    Icons.send_rounded,
-                    size: 20,
-                    color: _loading ? Colors.white38 : BefasimColors.mint,
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _ctrl,
+                      minLines: 1,
+                      maxLines: 3,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: _send,
+                      decoration: const InputDecoration(
+                        hintText: 'Bir fon veya strateji sor...',
+                        isDense: true,
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () => _send(_ctrl.text),
+                    child: Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        color: _loading
+                            ? Colors.white.withOpacity(0.08)
+                            : BefasimColors.emerald.withOpacity(0.28),
+                        border: Border.all(
+                          color: _loading
+                              ? Colors.white.withOpacity(0.16)
+                              : BefasimColors.mint.withOpacity(0.65),
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.send_rounded,
+                        size: 20,
+                        color: _loading ? Colors.white38 : BefasimColors.mint,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

@@ -122,7 +122,7 @@ class _HomeShellState extends State<HomeShell> {
             const SizedBox(width: 6),
           ],
         ),
-        body: pages[_index],
+        body: IndexedStack(index: _index, children: pages),
         bottomNavigationBar: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),

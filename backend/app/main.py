@@ -1,6 +1,7 @@
 import math
 import os
 import re
+import time
 from collections import defaultdict
 from contextlib import contextmanager
 from typing import Optional
@@ -18,9 +19,45 @@ load_dotenv()
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",")]
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 
 SPK_DISCLAIMER = "Yatırım tavsiyesi değildir · yalnızca gerçek BEFAS verilerine dayalı analizdir."
+
+# Render RAM'inde 15 dakikalık puan önbelleği (AI ve Keşfet çok daha hızlı yanıt verir)
+_SCORE_CACHE_TTL_SEC = 900
+_score_cache: dict = {"ts": 0.0, "funds": [], "details": {}}
+
+
+def _get_cached_scored_funds(cur, force_refresh: bool = False) -> tuple[list[dict], dict[str, dict]]:
+    now = time.time()
+    if not force_refresh and _score_cache["funds"] and (now - _score_cache["ts"] < _SCORE_CACHE_TTL_SEC):
+        return _score_cache["funds"], _score_cache["details"]
+
+    cur.execute(
+        """
+        SELECT
+          f.code, f.name, f.company_name, f.category, f.risk_value,
+          f.sell_valor_days, f.buy_valor_days, f.management_fee_pct,
+          fp.price_date, fp.unit_price, fp.ret_30d_pct, fp.ret_90d_pct,
+          fp.ret_365d_pct, fp.category_rank_pct
+        FROM funds f
+        LEFT JOIN LATERAL (
+          SELECT * FROM fund_prices p
+          WHERE p.fund_code = f.code
+          ORDER BY p.price_date DESC
+          LIMIT 1
+        ) fp ON TRUE
+        WHERE f.is_befas_open = TRUE
+        ORDER BY fp.ret_365d_pct DESC NULLS LAST
+        LIMIT 250
+        """
+    )
+    all_funds = [dict(r) for r in cur.fetchall()]
+    details = _attach_batch_scores(cur, all_funds)
+    _score_cache["ts"] = now
+    _score_cache["funds"] = all_funds
+    _score_cache["details"] = details
+    return all_funds, details
 
 app = FastAPI(title="Befasım BEFAS API", version="1.1.0")
 app.add_middleware(
@@ -228,38 +265,33 @@ def list_funds(
     sort: str = Query(default="score", pattern="^(score|ret_365d)$"),
     limit: int = Query(default=100, ge=1, le=500),
 ):
-    fetch_limit = min(500, max(limit, 250)) if sort == "score" else limit
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT
-              f.code, f.name, f.company_name, f.category, f.risk_value,
-              f.sell_valor_days, f.buy_valor_days, f.management_fee_pct,
-              fp.price_date, fp.unit_price, fp.ret_30d_pct, fp.ret_90d_pct,
-              fp.ret_365d_pct, fp.category_rank_pct
-            FROM funds f
-            LEFT JOIN LATERAL (
-              SELECT * FROM fund_prices p
-              WHERE p.fund_code = f.code
-              ORDER BY p.price_date DESC
-              LIMIT 1
-            ) fp ON TRUE
-            WHERE f.is_befas_open = TRUE
-              AND (%s IS NULL OR f.category = %s)
-              AND (%s IS NULL OR f.code ILIKE %s OR f.name ILIKE %s)
-            ORDER BY fp.ret_365d_pct DESC NULLS LAST
-            LIMIT %s
-            """,
-            (category, category, q, f"%{q}%", f"%{q}%", fetch_limit),
-        )
-        items = [dict(r) for r in cur.fetchall()]
-        _attach_batch_scores(cur, items)
+        cached_all, _ = _get_cached_scored_funds(cur)
 
+    items = cached_all
+    if category:
+        items = [f for f in items if f.get("category") == category]
+    if q:
+        ql = q.strip().lower()
+        items = [
+            f for f in items
+            if ql in (f.get("code") or "").lower() or ql in (f.get("name") or "").lower()
+        ]
+
+    items = list(items)
     if sort == "score":
         items.sort(
             key=lambda x: (
                 x.get("befasim_score") is not None,
                 x.get("befasim_score") if x.get("befasim_score") is not None else -1.0,
+                x.get("ret_365d_pct") if x.get("ret_365d_pct") is not None else -9999.0,
+            ),
+            reverse=True,
+        )
+    else:
+        items.sort(
+            key=lambda x: (
+                x.get("ret_365d_pct") is not None,
                 x.get("ret_365d_pct") if x.get("ret_365d_pct") is not None else -9999.0,
             ),
             reverse=True,
@@ -436,26 +468,7 @@ def ai_chat(req: AiChatRequest):
         mentioned_codes.add(req.fund_code.upper().strip())
 
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT
-              f.code, f.name, f.category, f.risk_value,
-              f.sell_valor_days, f.buy_valor_days,
-              fp.ret_30d_pct, fp.ret_90d_pct, fp.ret_365d_pct, fp.category_rank_pct
-            FROM funds f
-            LEFT JOIN LATERAL (
-              SELECT * FROM fund_prices p
-              WHERE p.fund_code = f.code
-              ORDER BY p.price_date DESC
-              LIMIT 1
-            ) fp ON TRUE
-            WHERE f.is_befas_open = TRUE
-            ORDER BY fp.ret_365d_pct DESC NULLS LAST
-            LIMIT 200
-            """
-        )
-        all_funds = [dict(r) for r in cur.fetchall()]
-        score_details = _attach_batch_scores(cur, all_funds)
+        all_funds, score_details = _get_cached_scored_funds(cur)
 
     scored_funds = [f for f in all_funds if f.get("befasim_score") is not None]
     scored_funds.sort(key=lambda x: x["befasim_score"], reverse=True)
@@ -491,7 +504,7 @@ def ai_chat(req: AiChatRequest):
         "Veride olmayan hiçbir rakam, getiri veya fon kodu uydurma.\n"
         "2. SPK uyumluluğu gereği kesin 'al', 'sat' emri veya 'garanti kazanç' ifadesi kullanma; "
         "risk-getiri dengesini objektif veriyle açıkla.\n"
-        "3. Kısa, anlaşılır, sıcak ve profesyonel Türkçe yaz; gerekirse maddeler kullan.\n"
+        "3. Kısa, anlaşılır, ferah ve profesyonel Türkçe yaz. Her paragraf ve her fon maddesi arasında MUTLAKA bir boş satır bırak (yazılar birbirine yapışmasın). Her fonu tek tek madde olarak yaz: Kod + Puan + Risk + 1Y Getiri + kısa yorum.\n"
         "4. 12 metrikli Befasım Puanı ağırlıkları: Sharpe (12), Sortino (10), Max Drawdown (10), "
         "Calmar (8), Kategori Sırası (10), 1Y Getiri (8), 90G Getiri (7), 30G Getiri (6), "
         "Pozitif Gün Oranı (8), VaR %95 (6), Para Girişi (8), Yatırımcı Akışı (7).\n"
