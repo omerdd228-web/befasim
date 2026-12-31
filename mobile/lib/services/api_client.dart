@@ -238,6 +238,26 @@ class ApiClient {
     );
   }
 
+  Future<Map<String, dynamic>?> fetchInflationConfig() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/config/inflation'));
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> fetchLatestAppVersion() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/app/version'));
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<Map<String, dynamic>> parsePortfolioImage({
     required String base64Image,
     String mimeType = 'image/jpeg',

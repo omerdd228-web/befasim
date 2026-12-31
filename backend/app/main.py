@@ -855,3 +855,98 @@ def set_weekly_digest_pref(req: WeeklyDigestPrefRequest):
             )
         conn.commit()
     return {"ok": True, "enabled": bool(req.enabled)}
+
+
+_version_cache = {"ts": 0.0, "data": None}
+
+
+@app.get("/config/inflation")
+def get_inflation_config():
+    """Resmi yıllık TÜFE referans oranını döner. Render env ANNUAL_INFLATION_PCT veya Supabase app_settings ile APK'sız güncellenir."""
+    default_rate = 30.08
+    default_label = "TÜİK Kasım 2026 Yıllık TÜFE: %30,08"
+
+    env_val = os.getenv("ANNUAL_INFLATION_PCT", "").strip()
+    env_label = os.getenv("ANNUAL_INFLATION_LABEL", "").strip()
+    if env_val:
+        try:
+            rate = float(env_val.replace(",", "."))
+            return {
+                "annual_inflation_pct": rate,
+                "label": env_label or f"Resmi Yıllık TÜFE: %{rate:.2f}",
+                "source": "env",
+            }
+        except ValueError:
+            pass
+
+    try:
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS app_settings (
+                      key TEXT PRIMARY KEY,
+                      value TEXT NOT NULL,
+                      label TEXT,
+                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """
+                )
+                cur.execute("SELECT value, label FROM app_settings WHERE key = 'annual_inflation_pct' LIMIT 1")
+                row = cur.fetchone()
+                if row and row[0]:
+                    rate = float(str(row[0]).replace(",", "."))
+                    return {
+                        "annual_inflation_pct": rate,
+                        "label": row[1] or f"Resmi Yıllık TÜFE: %{rate:.2f}",
+                        "source": "db",
+                    }
+    except Exception:
+        pass
+
+    return {
+        "annual_inflation_pct": default_rate,
+        "label": default_label,
+        "source": "default",
+    }
+
+
+@app.get("/app/version")
+def get_latest_app_version():
+    """GitHub Releases üzerinde yayınlanan en son APK sürümünü döner (10 dk RAM cache)."""
+    import re as _re
+    import time as _time
+
+    now = _time.time()
+    if _version_cache["data"] is not None and (now - _version_cache["ts"]) < 600:
+        return _version_cache["data"]
+
+    repo = os.getenv("GITHUB_REPO", "omerdd228-web/befasim").strip()
+    url = f"https://api.github.com/repos/{repo}/releases/latest"
+    try:
+        with httpx.Client(timeout=8.0, headers={"Accept": "application/vnd.github+json"}) as client:
+            r = client.get(url)
+        if r.status_code != 200:
+            return {"build_number": 0, "tag_name": "", "apk_url": None, "release_url": None}
+        j = r.json()
+        tag = str(j.get("tag_name") or "")
+        m = _re.search(r"(\d+)", tag)
+        build_num = int(m.group(1)) if m else 0
+        apk_url = None
+        for asset in (j.get("assets") or []):
+            name = str(asset.get("name") or "").lower()
+            if name.endswith(".apk"):
+                apk_url = asset.get("browser_download_url")
+                break
+        data = {
+            "build_number": build_num,
+            "tag_name": tag,
+            "name": j.get("name") or tag,
+            "apk_url": apk_url,
+            "release_url": j.get("html_url"),
+        }
+        _version_cache["ts"] = now
+        _version_cache["data"] = data
+        return data
+    except Exception:
+        return {"build_number": 0, "tag_name": "", "apk_url": None, "release_url": None}

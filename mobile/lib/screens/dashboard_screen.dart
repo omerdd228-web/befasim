@@ -5,8 +5,10 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/inflation_util.dart';
 import '../services/motivation_generator.dart';
 import '../services/rights_log_store.dart';
 import '../widgets/glass_ui.dart';
@@ -50,6 +52,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<Fund> _topFunds = [];
   bool _loadingTopFunds = true;
   Timer? _motivationTimer;
+  String? _updateApkUrl;
+  String? _updateTag;
+  static const int _currentBuild = int.fromEnvironment('APP_BUILD_NUMBER', defaultValue: 0);
   int _motivationIndex = MotivationGenerator.initialStepNow();
 
   @override
@@ -57,6 +62,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.initState();
     _loadTopFundsInstant();
     _loadSaved();
+    _checkRemoteConfig();
     _motivationTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (!mounted) return;
       setState(() {
@@ -149,6 +155,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     } catch (_) {
       if (mounted) setState(() => _loadingTopFunds = false);
+    }
+  }
+
+  Future<void> _checkRemoteConfig() async {
+    await InflationUtil.loadSaved();
+    final inf = await widget.api.fetchInflationConfig();
+    if (inf != null && inf['annual_inflation_pct'] != null) {
+      await InflationUtil.updateFromServer(
+        (inf['annual_inflation_pct'] as num).toDouble(),
+        inf['label'] as String?,
+      );
+    }
+    final ver = await widget.api.fetchLatestAppVersion();
+    if (ver != null && mounted) {
+      final remoteBuild = (ver['build_number'] as num?)?.toInt() ?? 0;
+      final apkUrl = (ver['apk_url'] ?? ver['release_url']) as String?;
+      if (_currentBuild > 0 && remoteBuild > _currentBuild && apkUrl != null && apkUrl.isNotEmpty) {
+        setState(() {
+          _updateApkUrl = apkUrl;
+          _updateTag = (ver['tag_name'] ?? 'yeni') as String;
+        });
+      }
     }
   }
 
@@ -619,6 +647,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
       children: [
+        if (_updateApkUrl != null) ...[
+          GlassCard(
+            radius: 16,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            onTap: () async {
+              final uri = Uri.tryParse(_updateApkUrl!);
+              if (uri != null) {
+                await launchUrl(uri, mode: LaunchMode.externalApplication);
+              }
+            },
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: BefasimColors.mint.withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.system_update_rounded, size: 17, color: BefasimColors.mint),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Yeni sürüm hazır ($_updateTag)', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: BefasimColors.mint)),
+                      const Text('İndirip kurmak için dokun', style: TextStyle(fontSize: 10.5, color: Colors.white60)),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.download_rounded, color: BefasimColors.mint, size: 19),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+
         // 0. MOTİVASYON KARTI (Otomatik değişir)
         Builder(
           builder: (_) {

@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -43,7 +46,6 @@ jobs:
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-            # Flutter 3.24.5 declarative Gradle plugins (settings.gradle & app/build.gradle)
             if [ -f "android/settings.gradle" ] && ! grep -q "com.google.gms.google-services" android/settings.gradle; then
               sed -i '/id "com.android.application"/a\    id "com.google.gms.google-services" version "4.4.2" apply false' android/settings.gradle
             fi
@@ -64,12 +66,21 @@ jobs:
           API_ARG="${{ secrets.API_URL }}"
           if [ -z "$API_ARG" ]; then
             echo "::warning::GitHub Secrets içinde API_URL tanımlı değil! APK varsayılan URL ile derlenecek."
-            flutter build apk --release
+            flutter build apk --release --dart-define=APP_BUILD_NUMBER="${{ github.run_number }}"
           else
-            flutter build apk --release --dart-define=API_URL="$API_ARG"
+            flutter build apk --release --dart-define=API_URL="$API_ARG" --dart-define=APP_BUILD_NUMBER="${{ github.run_number }}"
           fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: befasim-release-apk
           path: mobile/build/app/outputs/flutter-apk/app-release.apk
+
+      - name: GitHub Releases olarak otomatik yayınla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "b${{ github.run_number }}"
+          name: "Befasım Build #${{ github.run_number }}"
+          body: "Otomatik Android APK derlemesi (Build #${{ github.run_number }})."
+          files: mobile/build/app/outputs/flutter-apk/app-release.apk
+          make_latest: "true"

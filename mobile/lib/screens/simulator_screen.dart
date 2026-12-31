@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
 import '../services/virtual_portfolio_store.dart';
@@ -90,6 +92,74 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
       setState(() => _simError = e.toString());
     } finally {
       if (mounted) setState(() => _simLoading = false);
+    }
+  }
+
+  Future<void> _importFromImage() async {
+    final picker = ImagePicker();
+    final img = await picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
+    if (img == null) return;
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Görsel AI ile okunuyor...'), duration: Duration(seconds: 2)),
+      );
+    }
+    try {
+      final bytes = await img.readAsBytes();
+      final b64 = base64Encode(bytes);
+      final mime = img.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+      final parsed = await widget.api.parsePortfolioImage(base64Image: b64, mimeType: mime);
+      final rawHoldings = (parsed['holdings'] as List<dynamic>?) ?? [];
+      if (rawHoldings.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Görselde net bir fon kodu bulunamadı. Daha net bir ekran görüntüsü dene.'), backgroundColor: BefasimColors.amber),
+          );
+        }
+        return;
+      }
+
+      if (_liveFunds.isEmpty) {
+        final list = await widget.api.fetchFunds(sort: 'score');
+        _liveFunds = {for (final f in list) f.code: f};
+      }
+
+      final totalTry = ((parsed['own_balance_try'] as num?)?.toDouble() ?? 100000.0);
+      final budget = totalTry > 0 ? totalTry : 100000.0;
+      await VirtualPortfolioStore.reset(initialBudget: budget);
+
+      int added = 0;
+      for (final h in rawHoldings) {
+        final m = h as Map<String, dynamic>;
+        final code = (m['code'] ?? '').toString().trim().toUpperCase();
+        final weight = (m['weight_pct'] as num?)?.toDouble() ?? (100.0 / rawHoldings.length);
+        final fund = _liveFunds[code];
+        if (fund != null && (fund.unitPrice ?? 0) > 0 && weight > 0) {
+          final amt = (budget * (weight / 100.0)).clamp(1.0, budget);
+          await VirtualPortfolioStore.buy(
+            code: fund.code,
+            name: fund.name,
+            unitPrice: fund.unitPrice!,
+            amountTry: amt,
+          );
+          added++;
+        }
+      }
+      await _loadVirtualPortfolio();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(added > 0 ? '$added fon görselden Simülatör portföyüne aktarıldı!' : 'Okunan fon kodları canlı listede eşleşmedi.'),
+            backgroundColor: added > 0 ? BefasimColors.emerald : BefasimColors.amber,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Aktarım hatası: $e'), backgroundColor: BefasimColors.coral),
+        );
+      }
     }
   }
 
@@ -380,6 +450,8 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
                   GlassPillButton(label: 'Fon Ekle', icon: Icons.add_rounded, primary: true, onPressed: _openQuickBuySheet),
                   const SizedBox(width: 10),
                   GlassPillButton(label: 'Sıfırla', icon: Icons.refresh_rounded, onPressed: _openResetDialog),
+                  const SizedBox(width: 8),
+                  GlassPillButton(label: 'Görselden Aktar', icon: Icons.document_scanner_rounded, onPressed: _importFromImage),
                 ],
               ),
               if (st.positions.isNotEmpty) ...[
