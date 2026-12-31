@@ -5,6 +5,7 @@ import 'widgets/glass_ui.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/simulator_screen.dart';
 import 'screens/explore_screen.dart';
+import 'screens/ai_screen.dart';
 import 'screens/alarms_screen.dart';
 
 void main() {
@@ -84,6 +85,7 @@ class _HomeShellState extends State<HomeShell> {
       DashboardScreen(api: _api, onOpenSimulator: () => _goToTab(1)),
       SimulatorScreen(api: _api),
       ExploreScreen(api: _api),
+      AiScreen(api: _api),
       const AlarmsScreen(),
     ];
 
@@ -114,7 +116,7 @@ class _HomeShellState extends State<HomeShell> {
               icon: const Icon(Icons.search, color: Colors.white70),
             ),
             IconButton(
-              onPressed: () => _goToTab(3),
+              onPressed: () => _goToTab(4),
               icon: const Icon(Icons.notifications_outlined, color: Colors.white70),
             ),
             const SizedBox(width: 6),
@@ -123,14 +125,14 @@ class _HomeShellState extends State<HomeShell> {
         body: pages[_index],
         bottomNavigationBar: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(32),
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
                 child: Container(
                   height: 68,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(32),
                     color: const Color(0xAA101B1F),
@@ -149,7 +151,8 @@ class _HomeShellState extends State<HomeShell> {
                       _navItem(0, Icons.home_rounded, 'Kokpit'),
                       _navItem(1, Icons.swap_horiz_rounded, 'Simülatör'),
                       _navItem(2, Icons.explore_rounded, 'Keşfet'),
-                      _navItem(3, Icons.notifications_rounded, 'Alarmlar'),
+                      _navItem(3, Icons.auto_awesome_rounded, 'Befasım AI'),
+                      _navItem(4, Icons.notifications_rounded, 'Alarmlar'),
                     ],
                   ),
                 ),
@@ -168,7 +171,7 @@ class _HomeShellState extends State<HomeShell> {
       onTap: () => _goToTab(idx),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(24),
           color: active ? BefasimColors.emerald.withOpacity(0.18) : Colors.transparent,
@@ -176,12 +179,12 @@ class _HomeShellState extends State<HomeShell> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 22, color: active ? BefasimColors.mint : Colors.white54),
+            Icon(icon, size: 21, color: active ? BefasimColors.mint : Colors.white54),
             const SizedBox(height: 2),
             Text(
               label,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 9.5,
                 fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                 color: active ? BefasimColors.mint : Colors.white54,
               ),

@@ -8,8 +8,12 @@ class ApiClient {
     defaultValue: 'http://10.0.2.2:8000',
   );
 
-  Future<List<Fund>> fetchFunds({String? category, String? query}) async {
-    final params = <String, String>{};
+  Future<List<Fund>> fetchFunds({
+    String? category,
+    String? query,
+    String sort = 'score',
+  }) async {
+    final params = <String, String>{'sort': sort};
     if (category != null && category.isNotEmpty && category != 'Tümü') {
       params['category'] = category;
     }
@@ -41,6 +45,31 @@ class ApiClient {
       throw Exception('Befasım Puanı hesaplanamadı (${res.statusCode}).');
     }
     return BefasimScoreData.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  Future<AiChatResponse> askAi({
+    required String question,
+    String? fundCode,
+    List<Map<String, String>> history = const [],
+  }) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/ai/chat'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'question': question,
+        if (fundCode != null && fundCode.isNotEmpty) 'fund_code': fundCode,
+        'history': history,
+      }),
+    );
+    if (res.statusCode != 200) {
+      String msg = 'Befasım AI yanıt veremedi (${res.statusCode}).';
+      try {
+        final j = jsonDecode(res.body) as Map<String, dynamic>;
+        if (j['detail'] != null) msg = j['detail'].toString();
+      } catch (_) {}
+      throw Exception(msg);
+    }
+    return AiChatResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
   Future<SwitchSimulation> simulateSwitch({

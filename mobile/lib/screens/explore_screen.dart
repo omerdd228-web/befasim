@@ -16,12 +16,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
   final _searchCtrl = TextEditingController();
   final _categories = const ['Tümü', 'Altın', 'Hisse', 'Yabancı', 'Dış Borçlanma', 'Para Piyasası', 'Katılım'];
   String _selectedCategory = 'Tümü';
+  String _sortMode = 'score'; // 'score' | 'ret_365d'
   late Future<List<Fund>> _future;
 
   @override
   void initState() {
     super.initState();
-    _future = widget.api.fetchFunds();
+    _future = widget.api.fetchFunds(sort: _sortMode);
   }
 
   void _reload() {
@@ -29,8 +30,16 @@ class _ExploreScreenState extends State<ExploreScreen> {
       _future = widget.api.fetchFunds(
         category: _selectedCategory,
         query: _searchCtrl.text,
+        sort: _sortMode,
       );
     });
+  }
+
+  Color _scoreColor(double score) {
+    if (score >= 75) return BefasimColors.mint;
+    if (score >= 55) return BefasimColors.teal;
+    if (score >= 38) return BefasimColors.amber;
+    return BefasimColors.coral;
   }
 
   @override
@@ -76,7 +85,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
           ),
         ),
         SizedBox(
-          height: 38,
+          height: 36,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -92,7 +101,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 },
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 160),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(20),
                     color: selected ? BefasimColors.emerald.withOpacity(0.25) : Colors.white.withOpacity(0.06),
@@ -113,7 +122,20 @@ class _ExploreScreenState extends State<ExploreScreen> {
             },
           ),
         ),
-        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+          child: Row(
+            children: [
+              const Icon(Icons.sort_rounded, size: 15, color: Colors.white54),
+              const SizedBox(width: 6),
+              const Text('Sırala:', style: TextStyle(fontSize: 11, color: Colors.white54)),
+              const SizedBox(width: 8),
+              _sortChip('score', 'En Yüksek Puanlılar', Icons.verified_rounded),
+              const SizedBox(width: 8),
+              _sortChip('ret_365d', '1Y Getiri', Icons.trending_up_rounded),
+            ],
+          ),
+        ),
         Expanded(
           child: RefreshIndicator(
             color: BefasimColors.mint,
@@ -128,7 +150,11 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   return Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
-                      child: Text('Bağlantı hatası: ${snap.error}', textAlign: TextAlign.center, style: const TextStyle(color: BefasimColors.coral)),
+                      child: Text(
+                        'Bağlantı hatası: ${snap.error}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: BefasimColors.coral),
+                      ),
                     ),
                   );
                 }
@@ -157,6 +183,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         : ret >= 0
                             ? BefasimColors.mint
                             : BefasimColors.coral;
+                    final score = f.befasimScore;
+                    final scColor = score != null ? _scoreColor(score) : Colors.white38;
                     return GlassCard(
                       radius: 20,
                       padding: const EdgeInsets.all(14),
@@ -178,7 +206,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -189,10 +220,30 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                       ),
                                       child: Text(
                                         f.code,
-                                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: BefasimColors.mint),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w800,
+                                          color: BefasimColors.mint,
+                                        ),
                                       ),
                                     ),
-                                    const SizedBox(width: 6),
+                                    if (score != null)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: scColor.withOpacity(0.15),
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(color: scColor.withOpacity(0.45)),
+                                        ),
+                                        child: Text(
+                                          '${score.toStringAsFixed(0)} · ${f.scoreGrade ?? ''}',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: scColor,
+                                          ),
+                                        ),
+                                      ),
                                     Text(f.category, style: const TextStyle(fontSize: 11, color: Colors.white54)),
                                   ],
                                 ),
@@ -232,6 +283,43 @@ class _ExploreScreenState extends State<ExploreScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _sortChip(String mode, String label, IconData icon) {
+    final active = _sortMode == mode;
+    return GestureDetector(
+      onTap: () {
+        if (_sortMode == mode) return;
+        _sortMode = mode;
+        _reload();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: active ? BefasimColors.mint.withOpacity(0.18) : Colors.white.withOpacity(0.05),
+          border: Border.all(
+            color: active ? BefasimColors.mint.withOpacity(0.6) : Colors.white.withOpacity(0.12),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 12, color: active ? BefasimColors.mint : Colors.white54),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                color: active ? BefasimColors.mint : Colors.white70,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -14,6 +14,8 @@ class Fund {
   final double? ret365dPct;
   final double? ret5yPct;
   final double? categoryRankPct;
+  final double? befasimScore;
+  final String? scoreGrade;
 
   Fund({
     required this.code,
@@ -31,6 +33,8 @@ class Fund {
     this.ret365dPct,
     this.ret5yPct,
     this.categoryRankPct,
+    this.befasimScore,
+    this.scoreGrade,
   });
 
   factory Fund.fromJson(Map<String, dynamic> j) => Fund(
@@ -49,6 +53,8 @@ class Fund {
         ret365dPct: (j['ret_365d_pct'] as num?)?.toDouble(),
         ret5yPct: (j['ret_5y_pct'] as num?)?.toDouble(),
         categoryRankPct: (j['category_rank_pct'] as num?)?.toDouble(),
+        befasimScore: (j['befasim_score'] as num?)?.toDouble(),
+        scoreGrade: j['score_grade'] as String?,
       );
 }
 
@@ -135,7 +141,6 @@ class ExitCalcResult {
       );
 }
 
-
 class ScoreMetric {
   final String name;
   final String value;
@@ -180,5 +185,28 @@ class BefasimScoreData {
         metrics: (j['metrics'] as List<dynamic>)
             .map((e) => ScoreMetric.fromJson(e as Map<String, dynamic>))
             .toList(),
+      );
+}
+
+class AiChatResponse {
+  final bool configured;
+  final String answer;
+  final List<String> referencedFunds;
+  final String disclaimer;
+
+  AiChatResponse({
+    required this.configured,
+    required this.answer,
+    required this.referencedFunds,
+    required this.disclaimer,
+  });
+
+  factory AiChatResponse.fromJson(Map<String, dynamic> j) => AiChatResponse(
+        configured: (j['configured'] ?? true) as bool,
+        answer: (j['answer'] ?? '') as String,
+        referencedFunds: ((j['referenced_funds'] as List<dynamic>?) ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        disclaimer: (j['disclaimer'] ?? 'Yatırım tavsiyesi değildir · veri analizidir.') as String,
       );
 }
