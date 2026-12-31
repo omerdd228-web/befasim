@@ -134,3 +134,51 @@ class ExitCalcResult {
         netPayoutTry: (j['net_payout_try'] as num).toDouble(),
       );
 }
+
+
+class ScoreMetric {
+  final String name;
+  final String value;
+  final double score;
+  final int maxScore;
+
+  ScoreMetric({
+    required this.name,
+    required this.value,
+    required this.score,
+    required this.maxScore,
+  });
+
+  factory ScoreMetric.fromJson(Map<String, dynamic> j) => ScoreMetric(
+        name: j['name'] as String,
+        value: j['value'].toString(),
+        score: (j['score'] as num).toDouble(),
+        maxScore: (j['max_score'] as num).toInt(),
+      );
+}
+
+class BefasimScoreData {
+  final String fundCode;
+  final int daysAnalyzed;
+  final double totalScore;
+  final String grade;
+  final List<ScoreMetric> metrics;
+
+  BefasimScoreData({
+    required this.fundCode,
+    required this.daysAnalyzed,
+    required this.totalScore,
+    required this.grade,
+    required this.metrics,
+  });
+
+  factory BefasimScoreData.fromJson(Map<String, dynamic> j) => BefasimScoreData(
+        fundCode: j['fund_code'] as String,
+        daysAnalyzed: (j['days_analyzed'] as num).toInt(),
+        totalScore: (j['total_score'] as num).toDouble(),
+        grade: j['grade'] as String,
+        metrics: (j['metrics'] as List<dynamic>)
+            .map((e) => ScoreMetric.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+}

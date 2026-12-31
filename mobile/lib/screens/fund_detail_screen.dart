@@ -24,11 +24,14 @@ class FundDetailScreen extends StatefulWidget {
 class _FundDetailScreenState extends State<FundDetailScreen> {
   int _days = 365;
   late Future<FundDetailData> _future;
+  late Future<BefasimScoreData> _scoreFuture;
+  bool _showAllMetrics = false;
 
   @override
   void initState() {
     super.initState();
     _future = widget.api.fetchFundHistory(widget.fundCode, days: 1825);
+    _scoreFuture = widget.api.fetchFundScore(widget.fundCode);
   }
 
   void _setRange(int days) {
@@ -369,6 +372,134 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                     const SizedBox(width: 6),
                     _retBox('5Y', f.ret5yPct),
                   ],
+                ),
+                const SizedBox(height: 12),
+
+                // 12-Metric Befasım Puanı Card
+                FutureBuilder<BefasimScoreData>(
+                  future: _scoreFuture,
+                  builder: (context, scoreSnap) {
+                    if (scoreSnap.connectionState == ConnectionState.waiting) {
+                      return const GlassCard(
+                        padding: EdgeInsets.all(16),
+                        child: Row(
+                          children: [
+                            SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: BefasimColors.mint)),
+                            SizedBox(width: 12),
+                            Text('12 metrikli Befasım Puanı hesaplanıyor...', style: TextStyle(fontSize: 12, color: Colors.white60)),
+                          ],
+                        ),
+                      );
+                    }
+                    if (!scoreSnap.hasData) {
+                      return const SizedBox.shrink();
+                    }
+                    final sc = scoreSnap.data!;
+                    final scColor = sc.totalScore >= 75
+                        ? BefasimColors.mint
+                        : sc.totalScore >= 55
+                            ? BefasimColors.teal
+                            : sc.totalScore >= 38
+                                ? BefasimColors.amber
+                                : BefasimColors.coral;
+                    return GlassCard(
+                      glow: sc.totalScore >= 55,
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('Befasım Puanı (12 Metrik)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                                  SizedBox(height: 2),
+                                  Text('Yatırım tavsiyesi değildir · veri analizi', style: TextStyle(fontSize: 10, color: Colors.white38)),
+                                ],
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: scColor.withOpacity(0.18),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: scColor.withOpacity(0.45)),
+                                ),
+                                child: Text(sc.grade, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: scColor)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text('${sc.totalScore.toStringAsFixed(1)}', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: scColor)),
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 5, left: 4),
+                                child: Text('/ 100', style: TextStyle(fontSize: 14, color: Colors.white54, fontWeight: FontWeight.w700)),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: (sc.totalScore / 100.0).clamp(0.0, 1.0),
+                              minHeight: 8,
+                              backgroundColor: Colors.white12,
+                              valueColor: AlwaysStoppedAnimation<Color>(scColor),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          GestureDetector(
+                            onTap: () => setState(() => _showAllMetrics = !_showAllMetrics),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  _showAllMetrics ? '12 metriği gizle' : '12 metrik detayını gör',
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: BefasimColors.mint),
+                                ),
+                                Icon(_showAllMetrics ? Icons.expand_less : Icons.expand_more, size: 18, color: BefasimColors.mint),
+                              ],
+                            ),
+                          ),
+                          if (_showAllMetrics) ...[
+                            const SizedBox(height: 10),
+                            ...sc.metrics.map((m) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(m.name, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                                          Text(
+                                            '${m.value}  ·  ${m.score.toStringAsFixed(1)}/${m.maxScore}',
+                                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(4),
+                                        child: LinearProgressIndicator(
+                                          value: m.maxScore > 0 ? (m.score / m.maxScore).clamp(0.0, 1.0) : 0,
+                                          minHeight: 4,
+                                          backgroundColor: Colors.white10,
+                                          valueColor: AlwaysStoppedAnimation<Color>(scColor),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 12),
 

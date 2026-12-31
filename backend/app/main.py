@@ -197,6 +197,160 @@ def get_fund_history(fund_code: str, days: int = Query(default=90, ge=7, le=1825
             "period_return_pct": period_return_pct,
         }
 
+
+
+def _clamp_score(val: float, low: float, high: float, max_pts: float) -> float:
+    if high == low:
+        return round(max_pts * 0.5, 1)
+    ratio = (val - low) / (high - low)
+    ratio = max(0.0, min(1.0, ratio))
+    return round(ratio * max_pts, 1)
+
+
+@app.get("/funds/{fund_code}/score")
+def get_fund_score(fund_code: str):
+    """
+    12 metrikli şeffaf Befasım Puanı (toplam 100 puan).
+    Tüm hesaplamalar doğrudan fund_prices tablosundaki gerçek günlük verilerden yapılır.
+    """
+    import math
+
+    code = fund_code.upper().strip()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT f.code, f.category, fp.ret_30d_pct, fp.ret_90d_pct, fp.ret_365d_pct, fp.category_rank_pct
+            FROM funds f
+            LEFT JOIN LATERAL (
+              SELECT * FROM fund_prices p
+              WHERE p.fund_code = f.code
+              ORDER BY p.price_date DESC
+              LIMIT 1
+            ) fp ON TRUE
+            WHERE f.code = %s
+            """,
+            (code,),
+        )
+        meta = cur.fetchone()
+        if not meta:
+            raise HTTPException(status_code=404, detail="Fon bulunamadı.")
+
+        cur.execute(
+            """
+            SELECT price_date, unit_price, investor_count, total_value
+            FROM fund_prices
+            WHERE fund_code = %s
+              AND price_date >= CURRENT_DATE - INTERVAL '375 days'
+            ORDER BY price_date ASC
+            """,
+            (code,),
+        )
+        rows = cur.fetchall()
+
+    if len(rows) < 10:
+        raise HTTPException(
+            status_code=422,
+            detail="12 metrikli puan hesabı için en az 10 günlük fiyat geçmişi gerekiyor.",
+        )
+
+    prices = [float(r["unit_price"]) for r in rows if r["unit_price"] is not None]
+    rets = []
+    for i in range(1, len(prices)):
+        if prices[i - 1] > 0:
+            rets.append((prices[i] - prices[i - 1]) / prices[i - 1])
+
+    # Yıllıklandırılmış getiri ve volatilite
+    first_p, last_p = prices[0], prices[-1]
+    n_days = max(1, len(rets))
+    total_ret = (last_p - first_p) / first_p if first_p > 0 else 0.0
+    ann_ret = ((1.0 + total_ret) ** (252.0 / n_days) - 1.0) if total_ret > -0.99 else -0.99
+    mean_d = sum(rets) / len(rets)
+    var_d = sum((r - mean_d) ** 2 for r in rets) / max(1, len(rets) - 1)
+    ann_vol = math.sqrt(var_d) * math.sqrt(252.0)
+
+    # Aşağı yönlü volatilite (Sortino)
+    neg_rets = [min(0.0, r) for r in rets]
+    down_var = sum(r ** 2 for r in neg_rets) / max(1, len(neg_rets))
+    ann_down_vol = math.sqrt(down_var) * math.sqrt(252.0)
+
+    # Varsayılan yıllık risksiz getiri proxy'si (%35 -> TR TL ortamı)
+    rf = 0.35
+    sharpe = (ann_ret - rf) / ann_vol if ann_vol > 1e-6 else 0.0
+    sortino = (ann_ret - rf) / ann_down_vol if ann_down_vol > 1e-6 else (2.5 if ann_ret > rf else 0.0)
+
+    # Max Drawdown
+    peak = prices[0]
+    max_dd = 0.0
+    for p in prices:
+        if p > peak:
+            peak = p
+        if peak > 0:
+            dd = (p - peak) / peak
+            if dd < max_dd:
+                max_dd = dd
+    max_dd_pct = abs(max_dd) * 100.0
+
+    # Calmar (yıllık getiri / |max drawdown|)
+    calmar = (ann_ret * 100.0) / max_dd_pct if max_dd_pct > 0.1 else (ann_ret * 10.0)
+
+    # Pozitif gün oranı (Win rate)
+    pos_days = sum(1 for r in rets if r > 0)
+    win_rate_pct = (pos_days / len(rets)) * 100.0
+
+    # VaR %95 (en kötü %5 günlük şok)
+    sorted_rets = sorted(rets)
+    var_idx = max(0, int(len(sorted_rets) * 0.05))
+    var95_pct = abs(min(0.0, sorted_rets[var_idx])) * 100.0
+
+    # 30G / 90G / 1Y getiriler
+    r30 = float(meta["ret_30d_pct"]) if meta.get("ret_30d_pct") is not None else round(sum(rets[-21:]) * 100, 2)
+    r90 = float(meta["ret_90d_pct"]) if meta.get("ret_90d_pct") is not None else round(sum(rets[-63:]) * 100, 2)
+    r1y = float(meta["ret_365d_pct"]) if meta.get("ret_365d_pct") is not None else round(ann_ret * 100, 2)
+    rank_pct = float(meta["category_rank_pct"]) if meta.get("category_rank_pct") is not None else 50.0
+
+    # Para girişi (total_value) ve yatırımcı akışı (investor_count) — son 30 gözlem vs önceki
+    vals = [float(r["total_value"]) for r in rows if r["total_value"] is not None]
+    invs = [int(r["investor_count"]) for r in rows if r["investor_count"] is not None]
+    flow_pct = 0.0
+    if len(vals) >= 20 and vals[-20] > 0:
+        flow_pct = ((vals[-1] - vals[-20]) / vals[-20]) * 100.0
+    inv_chg_pct = 0.0
+    if len(invs) >= 20 and invs[-20] > 0:
+        inv_chg_pct = ((invs[-1] - invs[-20]) / invs[-20]) * 100.0
+
+    metrics = [
+        {"name": "Sharpe Oranı", "value": f"{sharpe:.2f}", "score": _clamp_score(sharpe, -0.5, 2.0, 12), "max_score": 12},
+        {"name": "Sortino Oranı", "value": f"{sortino:.2f}", "score": _clamp_score(sortino, -0.5, 3.0, 10), "max_score": 10},
+        {"name": "Maksimum Düşüş", "value": f"-%{max_dd_pct:.1f}", "score": _clamp_score(-max_dd_pct, -35.0, -2.0, 10), "max_score": 10},
+        {"name": "Toparlanma (Calmar)", "value": f"{calmar:.2f}", "score": _clamp_score(calmar, 0.0, 5.0, 8), "max_score": 8},
+        {"name": "Kategori Sıralaması", "value": f"İlk %{rank_pct:.1f}", "score": _clamp_score(100.0 - rank_pct, 0.0, 100.0, 10), "max_score": 10},
+        {"name": "Uzun Vade (1Y)", "value": f"{r1y:+.1f}%", "score": _clamp_score(r1y, 10.0, 75.0, 8), "max_score": 8},
+        {"name": "Orta Vade (90G)", "value": f"{r90:+.1f}%", "score": _clamp_score(r90, -5.0, 25.0, 7), "max_score": 7},
+        {"name": "Kısa Vade (30G)", "value": f"{r30:+.1f}%", "score": _clamp_score(r30, -5.0, 12.0, 6), "max_score": 6},
+        {"name": "Pozitif Gün Oranı", "value": f"%{win_rate_pct:.1f}", "score": _clamp_score(win_rate_pct, 38.0, 72.0, 8), "max_score": 8},
+        {"name": "Şok Riski (VaR %95)", "value": f"-%{var95_pct:.2f}", "score": _clamp_score(-var95_pct, -4.5, -0.3, 6), "max_score": 6},
+        {"name": "Para Girişi Trendi", "value": f"{flow_pct:+.1f}%", "score": _clamp_score(flow_pct, -10.0, 15.0, 8), "max_score": 8},
+        {"name": "Yatırımcı Akışı", "value": f"{inv_chg_pct:+.1f}%", "score": _clamp_score(inv_chg_pct, -10.0, 12.0, 7), "max_score": 7},
+    ]
+
+    total_score = round(sum(m["score"] for m in metrics), 1)
+    if total_score >= 75:
+        grade = "Güçlü"
+    elif total_score >= 55:
+        grade = "Dengeli"
+    elif total_score >= 38:
+        grade = "İzlenmeli"
+    else:
+        grade = "Yüksek Risk"
+
+    return {
+        "fund_code": code,
+        "days_analyzed": len(rows),
+        "total_score": total_score,
+        "grade": grade,
+        "metrics": metrics,
+    }
+
 @app.post("/simulate-switch")
 def simulate_switch(req: SwitchSimRequest):
     with get_conn() as conn, conn.cursor() as cur:

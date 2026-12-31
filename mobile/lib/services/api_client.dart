@@ -35,6 +35,14 @@ class ApiClient {
     return FundDetailData.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
+  Future<BefasimScoreData> fetchFundScore(String code) async {
+    final res = await http.get(Uri.parse('$baseUrl/funds/$code/score'));
+    if (res.statusCode != 200) {
+      throw Exception('Befasım Puanı hesaplanamadı (${res.statusCode}).');
+    }
+    return BefasimScoreData.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
   Future<SwitchSimulation> simulateSwitch({
     required String fromCode,
     required String toCode,
