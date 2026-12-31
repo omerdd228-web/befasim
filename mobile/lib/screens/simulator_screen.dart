@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:math' as math;
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/models.dart';
@@ -23,6 +25,11 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
   VirtualPortfolioState? _vp;
   Map<String, Fund> _liveFunds = {};
   bool _vpLoading = true;
+  int _chartDays = 90;
+  bool _chartLoading = false;
+  List<FlSpot> _portfolioSpots = [];
+  double? _portfolioPeriodPct;
+  String _chartSignature = '';
 
   // Valör Simülatörü state
   final _fromCtrl = TextEditingController();
@@ -59,6 +66,288 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
         });
       }
     } catch (_) {}
+    if (_vp != null && _vp!.positions.isNotEmpty) {
+      _loadPortfolioHistory(_vp!);
+    } else if (mounted) {
+      setState(() {
+        _portfolioSpots = [];
+        _portfolioPeriodPct = null;
+        _chartSignature = '';
+      });
+    }
+  }
+
+  Future<void> _loadPortfolioHistory(VirtualPortfolioState st, {bool force = false}) async {
+    if (st.positions.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _portfolioSpots = [];
+          _portfolioPeriodPct = null;
+          _chartSignature = '';
+        });
+      }
+      return;
+    }
+    final sig = '${_chartDays}_${st.positions.map((e) => '${e.code}:${e.shares.toStringAsFixed(2)}').join(',')}';
+    if (!force && sig == _chartSignature && _portfolioSpots.isNotEmpty) return;
+
+    if (mounted) setState(() => _chartLoading = true);
+    try {
+      final results = await Future.wait(
+        st.positions.map((pos) async {
+          try {
+            final det = await widget.api.fetchFundDetail(pos.code, days: _chartDays);
+            return MapEntry(pos.code, det.history);
+          } catch (_) {
+            return MapEntry(pos.code, <FundPricePoint>[]);
+          }
+        }),
+      );
+
+      final Map<String, Map<String, double>> priceMaps = {};
+      final Set<String> allDates = {};
+      double totalWeight = 0.0;
+      final Map<String, double> weights = {};
+
+      for (final pos in st.positions) {
+        final live = _liveFunds[pos.code]?.unitPrice ?? pos.avgBuyPrice;
+        final val = pos.shares * live;
+        weights[pos.code] = val > 0 ? val : 1.0;
+        totalWeight += weights[pos.code]!;
+      }
+
+      for (final entry in results) {
+        final pts = entry.value;
+        if (pts.length < 2) continue;
+        final m = <String, double>{};
+        for (final pt in pts) {
+          m[pt.priceDate] = pt.unitPrice;
+          allDates.add(pt.priceDate);
+        }
+        priceMaps[entry.key] = m;
+      }
+
+      final sortedDates = allDates.toList()..sort();
+      if (sortedDates.length < 2 || priceMaps.isEmpty || totalWeight <= 0) {
+        if (mounted) {
+          setState(() {
+            _portfolioSpots = [];
+            _portfolioPeriodPct = null;
+            _chartLoading = false;
+            _chartSignature = sig;
+          });
+        }
+        return;
+      }
+
+      // Her fonun kendi penceresindeki ilk geçerli fiyatını baz (%0) al
+      final Map<String, double> basePrices = {};
+      final Map<String, double> lastPrices = {};
+      for (final code in priceMaps.keys) {
+        final m = priceMaps[code]!;
+        for (final d in sortedDates) {
+          if (m.containsKey(d) && m[d]! > 0) {
+            basePrices[code] = m[d]!;
+            lastPrices[code] = m[d]!;
+            break;
+          }
+        }
+      }
+
+      final spots = <FlSpot>[];
+      double activeWeightSum = 0;
+      for (final code in basePrices.keys) {
+        activeWeightSum += weights[code] ?? 0;
+      }
+      if (activeWeightSum <= 0) {
+        if (mounted) {
+          setState(() {
+            _portfolioSpots = [];
+            _portfolioPeriodPct = null;
+            _chartLoading = false;
+          });
+        }
+        return;
+      }
+
+      for (var i = 0; i < sortedDates.length; i++) {
+        final d = sortedDates[i];
+        double weightedRet = 0.0;
+        for (final code in basePrices.keys) {
+          final m = priceMaps[code]!;
+          if (m.containsKey(d) && m[d]! > 0) {
+            lastPrices[code] = m[d]!;
+          }
+          final base = basePrices[code]!;
+          final cur = lastPrices[code] ?? base;
+          final retPct = ((cur - base) / base) * 100.0;
+          weightedRet += retPct * ((weights[code] ?? 0) / activeWeightSum);
+        }
+        spots.add(FlSpot(i.toDouble(), weightedRet));
+      }
+
+      if (mounted) {
+        setState(() {
+          _portfolioSpots = spots;
+          _portfolioPeriodPct = spots.isNotEmpty ? spots.last.y : null;
+          _chartLoading = false;
+          _chartSignature = sig;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _chartLoading = false);
+    }
+  }
+
+  Widget _chartChip(VirtualPortfolioState st, int days, String label) {
+    final active = _chartDays == days;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        if (_chartDays == days) return;
+        setState(() => _chartDays = days);
+        _loadPortfolioHistory(st, force: true);
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? BefasimColors.emerald.withOpacity(0.24) : Colors.white.withOpacity(0.06),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: active ? BefasimColors.mint.withOpacity(0.55) : Colors.white12),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: active ? BefasimColors.mint : Colors.white60),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPortfolioHistoryCard(VirtualPortfolioState st) {
+    final pct = _portfolioPeriodPct;
+    final positive = (pct ?? 0) >= 0;
+    final lineCol = positive ? BefasimColors.mint : BefasimColors.coral;
+    double minY = -1, maxY = 1;
+    if (_portfolioSpots.isNotEmpty) {
+      minY = _portfolioSpots.map((s) => s.y).reduce(math.min);
+      maxY = _portfolioSpots.map((s) => s.y).reduce(math.max);
+      final pad = math.max(0.8, (maxY - minY) * 0.14);
+      minY -= pad;
+      maxY += pad;
+    }
+
+    return GlassCard(
+      radius: 20,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Sepet Geçmiş Performansı', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                    Text('Gerçek birim fiyatlarla ağırlıklı getiri', style: TextStyle(fontSize: 10, color: Colors.white54)),
+                  ],
+                ),
+              ),
+              if (pct != null && !_chartLoading)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: lineCol.withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: lineCol.withOpacity(0.4)),
+                  ),
+                  child: Text(
+                    '${pct >= 0 ? '+' : ''}%${pct.toStringAsFixed(1)}',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: lineCol),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _chartChip(st, 30, '30G'),
+              const SizedBox(width: 6),
+              _chartChip(st, 90, '90G'),
+              const SizedBox(width: 6),
+              _chartChip(st, 365, '1Y'),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_chartLoading)
+            const SizedBox(
+              height: 130,
+              child: Center(child: CircularProgressIndicator(color: BefasimColors.mint, strokeWidth: 2.2)),
+            )
+          else if (_portfolioSpots.length < 2)
+            const SizedBox(
+              height: 100,
+              child: Center(
+                child: Text(
+                  'Seçilen dönem için yeterli geçmiş fiyat verisi bulunamadı.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11.5, color: Colors.white54),
+                ),
+              ),
+            )
+          else
+            SizedBox(
+              height: 145,
+              child: LineChart(
+                LineChartData(
+                  minY: minY,
+                  maxY: maxY,
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    getDrawingHorizontalLine: (_) => const FlLine(color: Color(0x12FFFFFF), strokeWidth: 1),
+                  ),
+                  titlesData: const FlTitlesData(show: false),
+                  borderData: FlBorderData(show: false),
+                  lineTouchData: LineTouchData(
+                    touchTooltipData: LineTouchTooltipData(
+                      getTooltipColor: (_) => const Color(0xEE0E1A1E),
+                      getTooltipItems: (items) => items
+                          .map((s) => LineTooltipItem(
+                                '${s.y >= 0 ? '+' : ''}%${s.y.toStringAsFixed(1)}',
+                                TextStyle(color: lineCol, fontSize: 11, fontWeight: FontWeight.w800),
+                              ))
+                          .toList(),
+                    ),
+                  ),
+                  lineBarsData: [
+                    LineChartBarData(
+                      isCurved: true,
+                      color: lineCol,
+                      barWidth: 2.4,
+                      dotData: const FlDotData(show: false),
+                      belowBarData: BarAreaData(
+                        show: true,
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [lineCol.withOpacity(0.28), lineCol.withOpacity(0.0)],
+                        ),
+                      ),
+                      spots: _portfolioSpots,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 6),
+          const Text(
+            'Yatırım tavsiyesi değildir · geçmiş fiyat performansı gelecek getiri garantisi değildir.',
+            style: TextStyle(fontSize: 9.5, color: Colors.white38),
+          ),
+        ],
+      ),
+    );
   }
 
   Color _scoreCol(double s) {
@@ -445,12 +734,12 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
                 ),
               ],
               const SizedBox(height: 14),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   GlassPillButton(label: 'Fon Ekle', icon: Icons.add_rounded, primary: true, onPressed: _openQuickBuySheet),
-                  const SizedBox(width: 10),
                   GlassPillButton(label: 'Sıfırla', icon: Icons.refresh_rounded, onPressed: _openResetDialog),
-                  const SizedBox(width: 8),
                   GlassPillButton(label: 'Görselden Aktar', icon: Icons.document_scanner_rounded, onPressed: _importFromImage),
                 ],
               ),
@@ -495,6 +784,10 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
           ),
         ),
         const SizedBox(height: 12),
+        if (st.positions.isNotEmpty) ...[
+          _buildPortfolioHistoryCard(st),
+          const SizedBox(height: 12),
+        ],
         if (st.positions.isEmpty)
           GlassCard(
             padding: const EdgeInsets.all(22),
