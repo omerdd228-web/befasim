@@ -76,15 +76,31 @@ class FundPricePoint {
       );
 }
 
+class CategoryAvgPoint {
+  final String priceDate;
+  final double relPct;
+
+  CategoryAvgPoint({required this.priceDate, required this.relPct});
+
+  factory CategoryAvgPoint.fromJson(Map<String, dynamic> j) => CategoryAvgPoint(
+        priceDate: j['price_date'].toString(),
+        relPct: (j['rel_pct'] as num).toDouble(),
+      );
+}
+
 class FundDetailData {
   final Fund fund;
   final List<FundPricePoint> history;
   final double? periodReturnPct;
+  final List<CategoryAvgPoint> categoryAvgHistory;
+  final double? categoryAvgReturnPct;
 
   FundDetailData({
     required this.fund,
     required this.history,
     this.periodReturnPct,
+    this.categoryAvgHistory = const [],
+    this.categoryAvgReturnPct,
   });
 
   factory FundDetailData.fromJson(Map<String, dynamic> j) => FundDetailData(
@@ -93,6 +109,10 @@ class FundDetailData {
             .map((e) => FundPricePoint.fromJson(e as Map<String, dynamic>))
             .toList(),
         periodReturnPct: (j['period_return_pct'] as num?)?.toDouble(),
+        categoryAvgHistory: ((j['category_avg_history'] as List<dynamic>?) ?? [])
+            .map((e) => CategoryAvgPoint.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        categoryAvgReturnPct: (j['category_avg_return_pct'] as num?)?.toDouble(),
       );
 }
 

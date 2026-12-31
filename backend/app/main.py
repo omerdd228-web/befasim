@@ -452,10 +452,68 @@ def get_fund_history(fund_code: str, days: int = Query(default=90, ge=7, le=1825
                 fund["risk_value"] = rv
 
         fund["ret_5y_pct"] = ret_5y_pct
+
+        # Kategori ortalaması göreceli (%) eğrisi (15 dk RAM cache)
+        import time as _t_cat
+        cat_key = (fund.get("category") or "", int(days))
+        cached_cat = _cat_avg_cache.get(cat_key)
+        cat_avg_history = []
+        cat_avg_return_pct = None
+        if cached_cat and (_t_cat.time() - cached_cat[0]) < 900:
+            cat_avg_history, cat_avg_return_pct = cached_cat[1], cached_cat[2]
+        elif fund.get("category") and len(history) >= 2:
+            try:
+                cur.execute(
+                    """
+                    WITH cat_funds AS (
+                      SELECT code FROM funds WHERE category = %s
+                    ),
+                    series AS (
+                      SELECT
+                        p.fund_code,
+                        p.price_date,
+                        p.unit_price,
+                        FIRST_VALUE(p.unit_price) OVER (
+                          PARTITION BY p.fund_code ORDER BY p.price_date ASC
+                        ) AS base_price
+                      FROM fund_prices p
+                      JOIN cat_funds cf ON cf.code = p.fund_code
+                      WHERE p.price_date >= CURRENT_DATE - (%s * INTERVAL '1 day')
+                        AND p.unit_price > 0
+                    )
+                    SELECT
+                      price_date,
+                      AVG(((unit_price - base_price) / base_price) * 100.0) AS avg_rel_pct,
+                      COUNT(*) AS fund_cnt
+                    FROM series
+                    WHERE base_price > 0
+                    GROUP BY price_date
+                    HAVING COUNT(*) >= 2
+                    ORDER BY price_date ASC
+                    """,
+                    (fund["category"], days),
+                )
+                cat_rows = cur.fetchall()
+                cat_avg_history = [
+                    {
+                        "price_date": str(r["price_date"]),
+                        "rel_pct": round(float(r["avg_rel_pct"]), 3),
+                    }
+                    for r in cat_rows
+                ]
+                if len(cat_avg_history) >= 2:
+                    cat_avg_return_pct = round(cat_avg_history[-1]["rel_pct"], 2)
+                _cat_avg_cache[cat_key] = (_t_cat.time(), cat_avg_history, cat_avg_return_pct)
+            except Exception:
+                cat_avg_history = []
+                cat_avg_return_pct = None
+
         return {
             "fund": fund,
             "history": history,
             "period_return_pct": period_return_pct,
+            "category_avg_history": cat_avg_history,
+            "category_avg_return_pct": cat_avg_return_pct,
         }
 
 
@@ -857,6 +915,7 @@ def set_weekly_digest_pref(req: WeeklyDigestPrefRequest):
     return {"ok": True, "enabled": bool(req.enabled)}
 
 
+_cat_avg_cache = {}
 _version_cache = {"ts": 0.0, "data": None}
 
 

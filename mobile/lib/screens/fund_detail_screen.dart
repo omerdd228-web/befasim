@@ -215,6 +215,25 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
             final isPositive = (periodRet ?? 0) >= 0;
             final lineColor = isPositive ? BefasimColors.mint : BefasimColors.coral;
 
+            // Kategori ortalaması kesik eğrisini seçili fonun başlangıç fiyatına ölçekle
+            final catSpots = <FlSpot>[];
+            double? vsCatDiff;
+            if (pts.length >= 2 && data.categoryAvgHistory.length >= 2) {
+              final basePrice = pts.first.unitPrice;
+              final catMap = {for (final c in data.categoryAvgHistory) c.priceDate: c.relPct};
+              double? lastRel;
+              for (var i = 0; i < pts.length; i++) {
+                final d = pts[i].priceDate;
+                if (catMap.containsKey(d)) lastRel = catMap[d];
+                if (lastRel != null) {
+                  catSpots.add(FlSpot(i.toDouble(), basePrice * (1.0 + lastRel / 100.0)));
+                }
+              }
+              if (nominalRet != null && data.categoryAvgReturnPct != null) {
+                vsCatDiff = nominalRet - data.categoryAvgReturnPct!;
+              }
+            }
+
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
               children: [
@@ -323,6 +342,20 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                           ),
                         )
                       else ...[
+                        if (catSpots.length >= 2) ...[
+                          Row(
+                            children: [
+                              Container(width: 8, height: 8, decoration: BoxDecoration(color: lineColor, shape: BoxShape.circle)),
+                              const SizedBox(width: 5),
+                              const Text('Seçili Fon', style: TextStyle(fontSize: 10.5, color: Colors.white70, fontWeight: FontWeight.w600)),
+                              const SizedBox(width: 14),
+                              Container(width: 14, height: 2, color: BefasimColors.amber),
+                              const SizedBox(width: 5),
+                              const Text('Kategori Ort.', style: TextStyle(fontSize: 10.5, color: Colors.white60, fontWeight: FontWeight.w600)),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                        ],
                         SizedBox(
                           height: 205,
                           child: LineChart(
@@ -391,6 +424,17 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                                     for (var i = 0; i < pts.length; i++) FlSpot(i.toDouble(), pts[i].unitPrice),
                                   ],
                                 ),
+                                if (catSpots.length >= 2)
+                                  LineChartBarData(
+                                    isCurved: true,
+                                    curveSmoothness: 0.25,
+                                    color: BefasimColors.amber.withOpacity(0.85),
+                                    barWidth: 2.0,
+                                    dashArray: [6, 5],
+                                    isStrokeCapRound: true,
+                                    dotData: const FlDotData(show: false),
+                                    spots: catSpots,
+                                  ),
                               ],
                             ),
                           ),
@@ -416,9 +460,46 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
                           _rangeChip('5Y', 1825),
                         ],
                       ),
+                      if (vsCatDiff != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: (vsCatDiff >= 0 ? BefasimColors.emerald : BefasimColors.coral).withOpacity(0.16),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: (vsCatDiff >= 0 ? BefasimColors.mint : BefasimColors.coral).withOpacity(0.35),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                vsCatDiff >= 0 ? Icons.trending_up_rounded : Icons.trending_down_rounded,
+                                size: 15,
+                                color: vsCatDiff >= 0 ? BefasimColors.mint : BefasimColors.coral,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                vsCatDiff >= 0
+                                    ? 'Kategorisinin +%${vsCatDiff.toStringAsFixed(1)} önünde'
+                                    : 'Kategorisinin -%${vsCatDiff.abs().toStringAsFixed(1)} gerisinde',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: vsCatDiff >= 0 ? BefasimColors.mint : BefasimColors.coral,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
+                const SizedBox(height: 12),
+                _buildResilienceCard(pts),
                 const SizedBox(height: 12),
 
                 // Bento return tiles
@@ -721,6 +802,181 @@ class _FundDetailScreenState extends State<FundDetailScreen> {
         children: [
           Text(label, style: const TextStyle(fontSize: 13, color: Colors.white60)),
           Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildResilienceCard(List<FundPricePoint> pts) {
+    if (pts.length < 5) return const SizedBox.shrink();
+
+    double peak = pts.first.unitPrice;
+    int peakIdx = 0;
+    double maxDd = 0.0; // negatif %
+    int ddPeakIdx = 0;
+    int ddTroughIdx = 0;
+
+    int posDays = 0;
+    int totalDays = 0;
+
+    for (var i = 0; i < pts.length; i++) {
+      final p = pts[i].unitPrice;
+      if (i > 0 && pts[i - 1].unitPrice > 0) {
+        totalDays++;
+        if (p >= pts[i - 1].unitPrice) posDays++;
+      }
+      if (p > peak) {
+        peak = p;
+        peakIdx = i;
+      }
+      if (peak > 0) {
+        final dd = ((p - peak) / peak) * 100.0;
+        if (dd < maxDd) {
+          maxDd = dd;
+          ddPeakIdx = peakIdx;
+          ddTroughIdx = i;
+        }
+      }
+    }
+
+    int? recoveryDays;
+    if (maxDd < -0.1) {
+      final peakPrice = pts[ddPeakIdx].unitPrice;
+      final troughDate = DateTime.tryParse(pts[ddTroughIdx].priceDate);
+      for (var i = ddTroughIdx + 1; i < pts.length; i++) {
+        if (pts[i].unitPrice >= peakPrice) {
+          final recDate = DateTime.tryParse(pts[i].priceDate);
+          if (troughDate != null && recDate != null) {
+            recoveryDays = recDate.difference(troughDate).inDays;
+          } else {
+            recoveryDays = i - ddTroughIdx;
+          }
+          break;
+        }
+      }
+    }
+
+    final winRate = totalDays > 0 ? (posDays / totalDays) * 100.0 : 0.0;
+    final absDd = maxDd.abs();
+    final volLabel = absDd >= 20
+        ? 'Yüksek Dalgalanma · Sabır gerektirir'
+        : (absDd >= 8 ? 'Orta Dalgalanma · Sabır gerektirir' : 'Düşük Dalgalanma · Daha sakin seyir');
+
+    return GlassCard(
+      radius: 22,
+      padding: const EdgeInsets.all(15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Düşüş Dayanıklılık Özeti', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 2),
+          const Text('Geçmiş dalgalanma analizi · Yatırım tavsiyesi değildir', style: TextStyle(fontSize: 10, color: Colors.white54)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _resilienceTile(
+                  icon: Icons.trending_down_rounded,
+                  color: BefasimColors.coral,
+                  value: '-%%${absDd.toStringAsFixed(1)}'.replaceAll('%%', '%'),
+                  label: 'En Sert Düşüş',
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _resilienceTile(
+                  icon: Icons.schedule_rounded,
+                  color: BefasimColors.amber,
+                  value: maxDd >= -0.1 ? '—' : (recoveryDays != null ? '$recoveryDays gün' : 'Sürüyor'),
+                  label: 'Toparlanma',
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _resilienceTile(
+                  icon: Icons.check_circle_outline_rounded,
+                  color: BefasimColors.mint,
+                  value: '%${winRate.round()}',
+                  label: 'Pozitif Gün',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            height: 5,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(4),
+              gradient: LinearGradient(
+                colors: [
+                  BefasimColors.mint.withOpacity(0.85),
+                  BefasimColors.coral.withOpacity(0.95),
+                  BefasimColors.mint.withOpacity(0.85),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Zirve', style: TextStyle(fontSize: 9.5, color: Colors.white54)),
+              Text('Dip (-%${absDd.toStringAsFixed(1)})', style: const TextStyle(fontSize: 9.5, color: BefasimColors.coral, fontWeight: FontWeight.w700)),
+              const Text('Eski Zirve', style: TextStyle(fontSize: 9.5, color: Colors.white54)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.05),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.info_outline_rounded, size: 13, color: Colors.white60),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    volLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 10.5, color: Colors.white70, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _resilienceTile({
+    required IconData icon,
+    required Color color,
+    required String value,
+    required String label,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withOpacity(0.32)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(height: 6),
+          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: color)),
+          const SizedBox(height: 2),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9.5, color: Colors.white70)),
         ],
       ),
     );
