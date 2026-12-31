@@ -15,11 +15,24 @@ class ExploreScreen extends StatefulWidget {
 
 class _ExploreScreenState extends State<ExploreScreen> {
   final _searchCtrl = TextEditingController();
-  final _categories = const ['Tümü', 'Altın', 'Hisse', 'Yabancı', 'Dış Borçlanma', 'Para Piyasası', 'Katılım'];
+  final _categories = const [
+    'Tümü',
+    'Altın',
+    'Hisse',
+    'Yabancı',
+    'Dış Borçlanma',
+    'Para Piyasası',
+    'Katılım',
+    'Değişken',
+  ];
   String _selectedCategory = 'Tümü';
   String _sortMode = 'score'; // 'score' | 'category_score' | 'ret_365d'
-  List<Fund> _items = [];
+
+  // Tüm gerçek BEFAS fonları RAM'de tutulur; kategori/sıralama/arama 0 ms'de anında filtrelenir.
+  List<Fund> _allFunds = [];
+  List<Fund> _visibleFunds = [];
   bool _loading = true;
+  bool _refreshing = false;
   String? _error;
 
   @override
@@ -31,40 +44,80 @@ class _ExploreScreenState extends State<ExploreScreen> {
   Future<void> _initInstant() async {
     final cached = await widget.api.getCachedFunds();
     if (mounted && cached.isNotEmpty) {
-      setState(() {
-        _items = cached;
-        _loading = false;
-      });
+      _allFunds = cached;
+      _loading = false;
+      _applyLocalFilter();
     }
-    await _reload(showSpinner: cached.isEmpty);
+    await _refreshFromServer(showSpinner: cached.isEmpty);
   }
 
-  Future<void> _reload({bool showSpinner = true}) async {
+  Future<void> _refreshFromServer({bool showSpinner = false}) async {
     if (showSpinner && mounted) {
       setState(() {
         _loading = true;
         _error = null;
       });
+    } else if (mounted) {
+      setState(() => _refreshing = true);
     }
     try {
-      final res = await widget.api.fetchFunds(
-        category: _selectedCategory,
-        query: _searchCtrl.text,
-        sort: _sortMode,
-      );
+      final fresh = await widget.api.fetchFunds(sort: 'score');
       if (!mounted) return;
-      setState(() {
-        _items = res;
-        _loading = false;
-        _error = null;
-      });
+      _allFunds = fresh;
+      _loading = false;
+      _refreshing = false;
+      _error = null;
+      _applyLocalFilter();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        if (_items.isEmpty) _error = e.toString();
+        _refreshing = false;
+        if (_allFunds.isEmpty) _error = e.toString();
       });
     }
+  }
+
+  /// Kategori, arama ve sıralama işlemlerini sıfır gecikmeyle (0 ms) RAM'de yapar.
+  void _applyLocalFilter() {
+    final q = _searchCtrl.text.trim().toLowerCase();
+    final filtered = _allFunds.where((f) {
+      if (_selectedCategory != 'Tümü' && f.category != _selectedCategory) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final matchCode = f.code.toLowerCase().contains(q);
+        final matchName = f.name.toLowerCase().contains(q);
+        if (!matchCode && !matchName) return false;
+      }
+      return true;
+    }).toList();
+
+    if (_sortMode == 'score') {
+      filtered.sort((a, b) {
+        final sa = a.befasimScore ?? -1.0;
+        final sb = b.befasimScore ?? -1.0;
+        final cmp = sb.compareTo(sa);
+        if (cmp != 0) return cmp;
+        return (b.ret365dPct ?? -9999.0).compareTo(a.ret365dPct ?? -9999.0);
+      });
+    } else if (_sortMode == 'category_score') {
+      filtered.sort((a, b) {
+        final sa = a.categoryScore ?? -1.0;
+        final sb = b.categoryScore ?? -1.0;
+        final cmp = sb.compareTo(sa);
+        if (cmp != 0) return cmp;
+        return (b.befasimScore ?? -1.0).compareTo(a.befasimScore ?? -1.0);
+      });
+    } else {
+      filtered.sort((a, b) {
+        return (b.ret365dPct ?? -9999.0).compareTo(a.ret365dPct ?? -9999.0);
+      });
+    }
+
+    setState(() {
+      _visibleFunds = filtered;
+    });
   }
 
   Color _scoreColor(double score) {
@@ -91,26 +144,22 @@ class _ExploreScreenState extends State<ExploreScreen> {
               Expanded(
                 child: TextField(
                   controller: _searchCtrl,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     hintText: 'BEFAS fon kodu veya adı...',
-                    prefixIcon: Icon(Icons.search, size: 20, color: Colors.white54),
+                    prefixIcon: const Icon(Icons.search, size: 20, color: Colors.white54),
+                    suffixIcon: _searchCtrl.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 18, color: Colors.white54),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              _applyLocalFilter();
+                            },
+                          )
+                        : null,
                     isDense: true,
                   ),
-                  onSubmitted: (_) => _reload(),
-                ),
-              ),
-              const SizedBox(width: 8),
-              GestureDetector(
-                onTap: _reload,
-                child: Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    color: BefasimColors.emerald.withOpacity(0.22),
-                    border: Border.all(color: BefasimColors.mint.withOpacity(0.5)),
-                  ),
-                  child: const Icon(Icons.search_rounded, color: BefasimColors.mint),
+                  onChanged: (_) => _applyLocalFilter(),
+                  onSubmitted: (_) => _applyLocalFilter(),
                 ),
               ),
               const SizedBox(width: 8),
@@ -146,8 +195,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
               final selected = cat == _selectedCategory;
               return GestureDetector(
                 onTap: () {
+                  if (_selectedCategory == cat) return;
                   _selectedCategory = cat;
-                  _reload();
+                  _applyLocalFilter();
                 },
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -184,13 +234,20 @@ class _ExploreScreenState extends State<ExploreScreen> {
               _sortChip('category_score', 'Kategori Liderleri', Icons.emoji_events_rounded),
               const SizedBox(width: 8),
               _sortChip('ret_365d', '1Y Getiri', Icons.trending_up_rounded),
+              const SizedBox(width: 10),
+              Center(
+                child: Text(
+                  _refreshing ? 'güncelleniyor…' : '${_visibleFunds.length} fon',
+                  style: const TextStyle(fontSize: 10.5, color: Colors.white38),
+                ),
+              ),
             ],
           ),
         ),
         Expanded(
           child: RefreshIndicator(
             color: BefasimColors.mint,
-            onRefresh: () => _reload(showSpinner: false),
+            onRefresh: () => _refreshFromServer(showSpinner: false),
             child: _buildList(),
           ),
         ),
@@ -199,10 +256,10 @@ class _ExploreScreenState extends State<ExploreScreen> {
   }
 
   Widget _buildList() {
-    if (_loading && _items.isEmpty) {
+    if (_loading && _visibleFunds.isEmpty) {
       return const Center(child: CircularProgressIndicator(color: BefasimColors.mint));
     }
-    if (_error != null && _items.isEmpty) {
+    if (_error != null && _visibleFunds.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -214,24 +271,26 @@ class _ExploreScreenState extends State<ExploreScreen> {
         ),
       );
     }
-    if (_items.isEmpty) {
-      return const Center(
+    if (_visibleFunds.isEmpty) {
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Text(
-            'Henüz fon kaydı yok.\nGitHub → Actions → Günlük BEFAS Veri Senkronizasyonu iş akışını çalıştırarak gerçek fonları çekebilirsiniz.',
+            _allFunds.isEmpty
+                ? 'Henüz fon kaydı yok.\nGitHub → Actions → Günlük BEFAS Veri Senkronizasyonu iş akışını çalıştırarak gerçek fonları çekebilirsiniz.'
+                : '"$_selectedCategory" kategorisinde eşleşen fon bulunamadı.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white60, height: 1.5),
+            style: const TextStyle(color: Colors.white60, height: 1.5),
           ),
         ),
       );
     }
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 2, 16, 108),
-      itemCount: _items.length,
+      itemCount: _visibleFunds.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, i) {
-        final f = _items[i];
+        final f = _visibleFunds[i];
         final ret = f.ret365dPct;
         final retColor = ret == null
             ? Colors.white54
@@ -345,7 +404,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
       onTap: () {
         if (_sortMode == mode) return;
         _sortMode = mode;
-        _reload();
+        _applyLocalFilter();
       },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

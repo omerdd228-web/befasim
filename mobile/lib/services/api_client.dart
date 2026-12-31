@@ -35,7 +35,7 @@ class ApiClient {
     String? query,
     String sort = 'score',
   }) async {
-    final params = <String, String>{'sort': sort};
+    final params = <String, String>{'sort': sort, 'limit': '500'};
     final isUnfiltered = (category == null || category.isEmpty || category == 'Tümü') &&
         (query == null || query.trim().isEmpty);
     if (category != null && category.isNotEmpty && category != 'Tümü') {

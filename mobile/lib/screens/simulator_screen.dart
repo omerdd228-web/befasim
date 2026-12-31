@@ -4,6 +4,7 @@ import '../services/api_client.dart';
 import '../services/virtual_portfolio_store.dart';
 import '../widgets/glass_ui.dart';
 import 'fund_detail_screen.dart';
+import 'ai_screen.dart';
 
 class SimulatorScreen extends StatefulWidget {
   final ApiClient api;
@@ -233,10 +234,9 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
       child: GestureDetector(
         onTap: () {
           setState(() => _mode = idx);
-          if (idx == 0) _loadVirtualPortfolio();
+          if (idx == 0 && _vp == null) _loadVirtualPortfolio();
         },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
+        child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
@@ -382,6 +382,43 @@ class _SimulatorScreenState extends State<SimulatorScreen> {
                   GlassPillButton(label: 'Sıfırla', icon: Icons.refresh_rounded, onPressed: _openResetDialog),
                 ],
               ),
+              if (st.positions.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    GlassPillButton(
+                      label: 'Portföyümü AI ile Yorumla',
+                      icon: Icons.auto_awesome_rounded,
+                      onPressed: () {
+                        final totalPos = positionsValue > 0 ? positionsValue : 1.0;
+                        final summary = st.positions.map((p) {
+                          final live = _liveFunds[p.code]?.unitPrice ?? p.avgBuyPrice;
+                          final val = p.shares * live;
+                          final w = (val / totalPos) * 100.0;
+                          final pnl = p.costTry > 0 ? ((val - p.costTry) / p.costTry) * 100.0 : 0.0;
+                          final sc = _liveFunds[p.code]?.befasimScore;
+                          return '${p.code} (%${w.toStringAsFixed(0)}, K/Z: ${pnl >= 0 ? '+' : ''}%${pnl.toStringAsFixed(1)}${sc != null ? ', Puan: ${sc.toStringAsFixed(0)}' : ''})';
+                        }).join(', ');
+                        final prompt =
+                            'Sanal portföyümdeki fon dağılımını objektif değerlendir: $summary. '
+                            '${avgScore != null ? 'Ağırlıklı Befasım Puanım: ${avgScore.toStringAsFixed(1)}/100. ' : ''}'
+                            '${avgRisk != null ? 'Ortalama Risk: ${avgRisk.toStringAsFixed(1)}/7. ' : ''}'
+                            'Kalan değiştirme hakkım: ${st.remainingRights}/12. Çeşitlendirme, risk dengesi ve dikkat edilmesi gereken noktaları madde madde özetle.';
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => AiScreen(
+                              api: widget.api,
+                              asPage: true,
+                              initialFundCode: st.positions.first.code,
+                              autoPrompt: prompt,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

@@ -175,8 +175,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   List<double> _projectionBars() {
+    if (_ownBalance <= 0 && _stateContrib <= 0 && _monthlyPayment <= 0) {
+      return [0.0, 0.0, 0.0, 0.0, 0.0];
+    }
     final yearsLeft = math.max(1, 56 - _currentAge);
-    final totalNow = math.max(1000.0, _ownBalance + _stateContrib);
+    final totalNow = _ownBalance + _stateContrib;
     final r = _expectedAnnualReturnPct / 100.0;
     final effMonthly = _monthlyPayment * 1.20;
     return List.generate(5, (i) {
@@ -462,6 +465,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       height: 56,
                       child: LineChart(
                         LineChartData(
+                          minY: bars.every((v) => v == 0) ? -1 : null,
+                          maxY: bars.every((v) => v == 0) ? 1 : null,
                           gridData: const FlGridData(show: false),
                           titlesData: const FlTitlesData(show: false),
                           borderData: FlBorderData(show: false),
@@ -676,7 +681,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Emeklilik Projeksiyonu', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    const Text('Emeklilik Tahmini', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 8),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
